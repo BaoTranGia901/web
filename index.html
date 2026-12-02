@@ -1,0 +1,1893 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ICMPv4 Lab — Minh Hoạ Các Type Gói Tin ICMP Trong IPv4</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .topology-grid {
+      background-color: #0b1120;
+      background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    .header-field {
+      transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+
+    .header-field:hover {
+      transform: translateY(-1px);
+      z-index: 10;
+    }
+
+    .header-field.active-field {
+      box-shadow: 0 0 0 2px #2563eb;
+      z-index: 20;
+    }
+
+    @keyframes pulseRing {
+      0% { transform: scale(1); opacity: 0.85; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+
+    .node-pulse {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 1.3s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+
+  <!-- Top Navigation -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="6" height="6" rx="1"></rect>
+            <rect x="16" y="4" width="6" height="6" rx="1"></rect>
+            <rect x="9" y="14" width="6" height="6" rx="1"></rect>
+            <path d="M8 7h8"></path>
+            <path d="M5 10v3a2 2 0 0 0 2 2h2"></path>
+            <path d="M19 10v3a2 2 0 0 1-2 2h-2"></path>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">ICMPv4 Lab</h1>
+          <p class="text-[11px] sm:text-xs text-slate-500 truncate">Minh hoạ gói tin ICMP trong IPv4 (RFC 792)</p>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl shrink-0" aria-label="Điều hướng chính">
+        <button id="tab-btn-sim" type="button" data-tab="sim" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors bg-white text-blue-700 shadow-sm">
+          Mô phỏng
+        </button>
+        <button id="tab-btn-ref" type="button" data-tab="ref" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-slate-600 hover:text-slate-900">
+          Bảng Type
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6">
+
+    <!-- ==================== TAB 1: SIMULATOR ==================== -->
+    <section id="view-sim" class="space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+        <!-- Left Sidebar: ICMP Type Selector -->
+        <aside class="lg:col-span-3 space-y-2.5">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Chọn kịch bản ICMP Type</h2>
+            <span class="text-[11px] font-medium text-slate-400">10 kịch bản</span>
+          </div>
+          <div id="scenario-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2"></div>
+        </aside>
+
+        <!-- Right Workspace -->
+        <div class="lg:col-span-9 space-y-4">
+
+          <!-- Scenario Summary & Sub-options -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3.5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span id="sc-type-badge" class="font-mono-code text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800">Type 8 / 0</span>
+                  <span id="sc-cat-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Truy vấn / Thông tin</span>
+                  <span id="sc-rfc-badge" class="font-mono-code text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">RFC 792</span>
+                </div>
+                <h2 id="sc-title" class="text-lg sm:text-xl font-bold text-slate-900">Echo Request &amp; Echo Reply (Ping)</h2>
+              </div>
+
+              <!-- Controls -->
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-play" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition-colors">
+                  <span id="btn-play-icon">▶</span>
+                  <span id="btn-play-label">Gửi gói tin</span>
+                </button>
+                <button id="btn-step" type="button" class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition-colors" title="Chạy từng bước">
+                  <span>⏭</span>
+                  <span class="hidden sm:inline">Từng bước</span>
+                </button>
+                <button id="btn-reset" type="button" class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition-colors" title="Đặt lại mô phỏng">
+                  <span>↺</span>
+                  <span class="hidden sm:inline">Đặt lại</span>
+                </button>
+                <select id="speed-select" aria-label="Tốc độ mô phỏng" class="px-2.5 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="0.6">0.6x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.5">1.5x</option>
+                </select>
+              </div>
+            </div>
+
+            <p id="sc-desc" class="text-sm text-slate-600 leading-relaxed"></p>
+
+            <!-- Dynamic Sub-options (Code or TTL selector) -->
+            <div id="suboptions-wrap" class="hidden pt-2 border-t border-slate-100">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="suboptions-label" class="text-xs font-bold text-slate-500 uppercase tracking-wide mr-1">Tuỳ chọn:</span>
+                <div id="suboptions-buttons" class="flex flex-wrap gap-1.5"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Network Topology Canvas -->
+          <div class="bg-slate-950 rounded-2xl border border-slate-800 shadow-lg overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                <span class="text-xs font-semibold text-slate-200">Sơ đồ mạng IPv4 trực quan</span>
+              </div>
+              <div class="flex items-center gap-3 text-[11px] text-slate-400">
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400"></span>Request/Data</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>ICMP Reply</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>ICMP Error</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-violet-400"></span>Control/Redirect</span>
+                <span id="step-progress" class="font-mono-code font-semibold text-slate-200 bg-slate-800 px-2 py-0.5 rounded-md">Bước 0 / 0</span>
+              </div>
+            </div>
+
+            <div class="topology-grid relative p-2 sm:p-4">
+              <svg id="topology-svg" viewBox="0 0 840 310" class="w-full h-auto block select-none" role="img" aria-label="Sơ đồ mạng mô phỏng truyền gói tin ICMPv4">
+                <defs>
+                  <filter id="glow-blue" x="-40%" y="-40%" width="180%" height="180%">
+                    <feGaussianBlur stdDeviation="4" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                  <filter id="glow-red" x="-40%" y="-40%" width="180%" height="180%">
+                    <feGaussianBlur stdDeviation="4" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
+                <g id="svg-links"></g>
+                <g id="svg-nodes"></g>
+                <g id="svg-effects"></g>
+                <g id="svg-packet"></g>
+                <g id="svg-callout"></g>
+              </svg>
+            </div>
+
+            <!-- Live Status Banner -->
+            <div class="px-4 py-2.5 bg-slate-900 border-t border-slate-800 flex items-center justify-between gap-3">
+              <p id="live-status" class="text-xs sm:text-sm text-slate-200 font-medium">Nhấn "Gửi gói tin" hoặc "Từng bước" để quan sát quá trình truyền và xử lý gói tin ICMPv4.</p>
+            </div>
+          </div>
+
+          <!-- Packet Inspector + Step Log -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+
+            <!-- Packet Header Inspector -->
+            <div class="xl:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Phân tích cấu trúc gói tin (Packet Inspector)</h3>
+                  <p class="text-xs text-slate-500">Nhấn vào từng trường bit để xem giải thích chi tiết</p>
+                </div>
+                <span id="inspector-badge" class="font-mono-code text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">Chưa chọn gói tin</span>
+              </div>
+
+              <!-- IPv4 Outer Header Summary -->
+              <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">IPv4 Header (20 bytes)</span>
+                  <span id="ipv4-proto-tag" class="font-mono-code text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">Protocol = 1 (ICMP)</span>
+                </div>
+                <div id="ipv4-fields" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+              </div>
+
+              <!-- 32-bit ICMP / Trigger Header Grid -->
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-[10px] font-mono-code text-slate-400 px-1">
+                  <span>Bit 0</span>
+                  <span>Bit 7 | 8</span>
+                  <span>Bit 15 | 16</span>
+                  <span>Bit 31</span>
+                </div>
+                <div id="icmp-header-grid" class="rounded-xl overflow-hidden border border-slate-300 divide-y divide-slate-300 bg-white"></div>
+              </div>
+
+              <!-- Field Detail Box -->
+              <div id="field-detail-box" class="rounded-xl bg-blue-50/70 border border-blue-200 p-3 text-xs text-slate-700 leading-relaxed">
+                <span class="font-bold text-blue-900">Gợi ý:</span> Nhấn vào bất kỳ trường nào trong sơ đồ 32-bit phía trên (Type, Code, Checksum, Rest of Header, Data) để xem ý nghĩa kỹ thuật.
+              </div>
+            </div>
+
+            <!-- Event Log Timeline -->
+            <div class="xl:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col">
+              <div class="flex items-center justify-between mb-3">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Nhật ký trao đổi gói tin</h3>
+                  <p class="text-xs text-slate-500">Nhấn vào từng dòng để xem lại Header gói tin đó</p>
+                </div>
+                <span id="log-count" class="font-mono-code text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">0 bước</span>
+              </div>
+              <div id="event-log" class="space-y-2 overflow-y-auto max-h-[360px] pr-1 flex-1"></div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: REFERENCE TABLE ==================== -->
+    <section id="view-ref" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Bảng tra cứu ICMPv4 Type &amp; Code (Chuẩn IANA / RFC 792)</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Đóng gói trực tiếp trong IPv4 với trường <span class="font-mono-code font-semibold text-slate-700">Protocol = 1</span>. Header ICMP cố định 8 byte + dữ liệu tuỳ biến.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="ref-search" type="search" placeholder="Tìm Type, tên, code, RFC..." class="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+        </div>
+
+        <div id="ref-filters" class="flex flex-wrap gap-2">
+          <button type="button" data-filter="all" class="ref-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white">Tất cả</button>
+          <button type="button" data-filter="query" class="ref-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">Truy vấn / Thông tin</button>
+          <button type="button" data-filter="error" class="ref-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">Báo lỗi (Error)</button>
+          <button type="button" data-filter="deprecated" class="ref-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">Đã ngừng dùng (Deprecated)</button>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
+                <th class="py-3 px-4 font-bold">Type</th>
+                <th class="py-3 px-4 font-bold">Tên thông điệp</th>
+                <th class="py-3 px-4 font-bold">Nhóm</th>
+                <th class="py-3 px-4 font-bold">Các Code phổ biến &amp; Tình huống gửi</th>
+                <th class="py-3 px-4 font-bold">RFC</th>
+                <th class="py-3 px-4 font-bold text-right">Hành động</th>
+              </tr>
+            </thead>
+            <tbody id="ref-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- RFC 792 / 1122 Error Suppression Rules -->
+      <div class="bg-amber-50/80 rounded-2xl border border-amber-200 p-5 space-y-2.5">
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center text-xs font-bold">!</span>
+          <h3 class="text-sm font-bold text-amber-950">Quy tắc chặn vòng lặp bão gói tin (ICMP Error Suppression — RFC 792 &amp; RFC 1122)</h3>
+        </div>
+        <p class="text-xs sm:text-sm text-amber-900/90 leading-relaxed">
+          Để tránh hiện tượng phát sinh vô hạn các gói tin báo lỗi trên mạng, router và host <strong>TUYỆT ĐỐI KHÔNG</strong> gửi thông điệp ICMP Error (Type 3, 11, 12...) khi gói tin gây lỗi thuộc một trong các trường hợp sau:
+        </p>
+        <ul class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs text-amber-950 pt-1">
+          <li class="bg-white/80 rounded-xl p-2.5 border border-amber-200/80">1. Gói tin gây lỗi bản thân nó đã là một <strong>ICMP Error</strong>.</li>
+          <li class="bg-white/80 rounded-xl p-2.5 border border-amber-200/80">2. Gói tin gửi tới địa chỉ <strong>IP Broadcast</strong> hoặc <strong>IP Multicast</strong>.</li>
+          <li class="bg-white/80 rounded-xl p-2.5 border border-amber-200/80">3. Gói tin gửi dưới dạng <strong>Link-layer Broadcast</strong> (ví dụ Ethernet FF:FF:FF:FF:FF:FF).</li>
+          <li class="bg-white/80 rounded-xl p-2.5 border border-amber-200/80">4. Phân mảnh IPv4 <strong>không phải phân mảnh đầu tiên</strong> (Fragment Offset &gt; 0).</li>
+          <li class="bg-white/80 rounded-xl p-2.5 border border-amber-200/80">5. Địa chỉ IP nguồn không xác định một host đơn lẻ (ví dụ <span class="font-mono-code">0.0.0.0</span>, loopback hoặc multicast).</li>
+        </ul>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // DATA: NETWORK NODES, SCENARIOS & REFERENCE TABLE
+    // =========================================================================
+
+    const NODES = {
+      hostA:   { id: 'hostA',   label: 'Host A',   ip: '192.168.1.10', role: 'Máy trạm',    x: 95,  y: 165, kind: 'host' },
+      r1:      { id: 'r1',      label: 'Router R1', ip: '192.168.1.1',  role: 'Default GW',  x: 315, y: 115, kind: 'router' },
+      r3:      { id: 'r3',      label: 'Router R3', ip: '192.168.1.2',  role: 'GW tối ưu',   x: 315, y: 245, kind: 'router' },
+      r2:      { id: 'r2',      label: 'Router R2', ip: '10.0.12.2',    role: 'Core Router', x: 540, y: 145, kind: 'router' },
+      serverB: { id: 'serverB', label: 'Server B',  ip: '203.0.113.50', role: 'Máy đích',    x: 745, y: 165, kind: 'server' }
+    };
+
+    const FIELD_HELP = {
+      type: 'Trường Type (8 bit): Xác định loại thông điệp ICMPv4 (ví dụ 8 = Echo Request, 0 = Echo Reply, 3 = Destination Unreachable, 11 = Time Exceeded).',
+      code: 'Trường Code (8 bit): Chi tiết hoá nguyên nhân hoặc phân loại con của Type tương ứng (ví dụ Type 3 Code 3 = Port Unreachable).',
+      checksum: 'Trường Checksum (16 bit): Tổng kiểm tra lỗi (Internet Checksum, bù 1) tính trên toàn bộ phần Header và Data của gói ICMP.',
+      id_seq: 'Rest of Header (32 bit): Với Echo/Timestamp, gồm Identifier (16 bit) để khớp tiến trình và Sequence Number (16 bit) để đánh số thứ tự gói.',
+      unused: 'Rest of Header (32 bit): Không sử dụng (Unused), bắt buộc đặt bằng 0x00000000 theo RFC 792.',
+      mtu: 'Rest of Header (32 bit): 2 byte đầu bằng 0, 2 byte sau chứa Next-Hop MTU (RFC 1191) để máy gửi hạ kích thước gói tin cho phù hợp.',
+      gateway: 'Rest of Header (32 bit): Chứa địa chỉ IPv4 của Router kế tiếp tối ưu hơn (Gateway Internet Address) trong ICMP Redirect (Type 5).',
+      pointer: 'Rest of Header (32 bit): Byte đầu tiên (Pointer, 8 bit) chỉ vị trí offset tính bằng byte nơi xảy ra lỗi trong IPv4 Header gốc; 3 byte sau bằng 0.',
+      router_adv: 'Rest of Header (32 bit): Số lượng địa chỉ router (Num Addrs), kích thước mỗi mục (Addr Entry Size = 2 words) và thời gian sống (Lifetime, giây).',
+      error_data: 'Phần Data của gói ICMP Error (RFC 792): Chứa bản sao đầy đủ IPv4 Header gốc (20 byte) + ít nhất 8 byte đầu payload gốc để máy nguồn đối chiếu phiên/cổng bị lỗi.',
+      echo_data: 'Phần Data tuỳ chọn: Dữ liệu kiểm thử (thường 32 hoặc 56 byte) mà máy đích phải chép nguyên văn trả lại trong gói Echo Reply.',
+      ts_data: 'Phần Data Timestamp (12 byte): Gồm 3 mốc thời gian 32-bit tính bằng mili-giây kể từ 00:00 UTC: Originate, Receive và Transmit Timestamp.',
+      udp_hdr: 'Gói tin kích hoạt (UDP/IPv4): Không phải gói ICMP, nhưng chính gói tin này gặp sự cố trên đường đi hoặc tại đích nên kích hoạt việc sinh gói ICMP Error.',
+      ip_frag: 'Phân mảnh IPv4: Gói tin lớn bị chia thành nhiều mảnh (MF=1, Offset). Nếu mảnh sau bị mất, máy đích không thể ghép hoàn chỉnh sau khi hết bộ đếm thời gian.',
+      info_data: 'Gói Information Request/Reply (Type 15/16) không có phần Payload bổ sung. Máy gửi lấy số hiệu mạng trực tiếp từ trường Source/Destination IP trong IPv4 Header của gói phản hồi.',
+      addr_mask: 'Trường Address Mask (32 bit — RFC 950): Trong Type 17 (Request) đặt bằng 0.0.0.0; trong Type 18 (Reply) chứa Subnet Mask của mạng cục bộ (ví dụ 255.255.255.0 = 0xFFFFFF00).'
+    };
+
+    function makeIcmpHeader({ type, typeName, code, codeName, checksum, restLabel, restVal, restKey, dataLabel, dataVal, dataKey }) {
+      return {
+        isIcmp: true,
+        rows: [
+          [
+            { span: 1, label: 'Type (8b)', val: `${type} (${typeName})`, color: 'bg-blue-50 text-blue-900', key: 'type' },
+            { span: 1, label: 'Code (8b)', val: `${code} (${codeName})`, color: 'bg-indigo-50 text-indigo-900', key: 'code' },
+            { span: 2, label: 'Checksum (16b)', val: checksum, color: 'bg-slate-50 text-slate-800', key: 'checksum' }
+          ],
+          [
+            { span: 4, label: restLabel, val: restVal, color: 'bg-amber-50 text-amber-900', key: restKey }
+          ],
+          [
+            { span: 4, label: dataLabel, val: dataVal, color: 'bg-emerald-50/70 text-emerald-950', key: dataKey }
+          ]
+        ]
+      };
+    }
+
+    function makeTriggerHeader({ protoName, col1Label, col1Val, col2Label, col2Val, row2Label, row2Val, dataLabel, dataVal, key = 'udp_hdr' }) {
+      return {
+        isIcmp: false,
+        rows: [
+          [
+            { span: 2, label: col1Label, val: col1Val, color: 'bg-sky-50 text-sky-900', key },
+            { span: 2, label: col2Label, val: col2Val, color: 'bg-sky-50 text-sky-900', key }
+          ],
+          [
+            { span: 4, label: row2Label, val: row2Val, color: 'bg-slate-50 text-slate-800', key }
+          ],
+          [
+            { span: 4, label: dataLabel, val: dataVal, color: 'bg-slate-100/80 text-slate-800', key }
+          ]
+        ]
+      };
+    }
+
+    const SCENARIOS = [
+      {
+        id: 'echo',
+        shortType: 'Type 8 / 0',
+        name: 'Echo Request & Reply',
+        subtitle: 'Lệnh ping kiểm tra kết nối',
+        category: 'Truy vấn / Thông tin',
+        catStyle: 'bg-emerald-100 text-emerald-800',
+        rfc: 'RFC 792',
+        desc: 'Khi bạn chạy lệnh ping 203.0.113.50, Host A gửi gói ICMP Type 8 (Echo Request) qua các router. Khi gói tin tới đích, Server B giữ nguyên Identifier, Sequence Number và phần Data rồi phản hồi ICMP Type 0 (Echo Reply) để đo độ trễ RTT.',
+        showR3: false,
+        linkBadges: { 'r1-r2': 'WAN 10.0.12.0/30' },
+        nodeBadges: {},
+        subOptionsLabel: null,
+        subOptions: null,
+        buildSteps: () => [
+          {
+            from: 'hostA', to: 'r1', kind: 'request', pill: 'ICMP Type 8 (Echo Req)',
+            calloutNode: 'hostA', calloutText: 'Host A chạy ping → gửi Type 8 Code 0 (Seq=1)',
+            status: 'Host A tạo gói ICMP Type 8 Code 0 (ID=0x1A2B, Seq=1) gửi tới Default Gateway R1.',
+            ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+            header: makeIcmpHeader({
+              type: 8, typeName: 'Echo Req', code: 0, codeName: 'No Code', checksum: '0x4D2C',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x1A2B  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Payload Data (32 bytes)', dataVal: 'abcdefghijklmnopqrstuvwabcdefghi', dataKey: 'echo_data'
+            })
+          },
+          {
+            from: 'r1', to: 'r2', kind: 'request', pill: 'ICMP Type 8 (TTL=63)',
+            calloutNode: 'r1', calloutText: 'R1 giảm TTL (64→63) và chuyển tiếp sang R2',
+            status: 'Router R1 tra bảng định tuyến, giảm TTL từ 64 xuống 63 và chuyển tiếp sang Router R2.',
+            ipv4: { proto: '1 (ICMP)', ttl: 63, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+            header: makeIcmpHeader({
+              type: 8, typeName: 'Echo Req', code: 0, codeName: 'No Code', checksum: '0x4D2C',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x1A2B  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Payload Data (32 bytes)', dataVal: 'abcdefghijklmnopqrstuvwabcdefghi', dataKey: 'echo_data'
+            })
+          },
+          {
+            from: 'r2', to: 'serverB', kind: 'request', pill: 'ICMP Type 8 (TTL=62)',
+            calloutNode: 'serverB', calloutText: 'Server B nhận Echo Request → tạo Type 0',
+            status: 'Router R2 chuyển tiếp gói tin đến Server B. Server B xác nhận đến đích và chuẩn bị Echo Reply.',
+            ipv4: { proto: '1 (ICMP)', ttl: 62, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+            header: makeIcmpHeader({
+              type: 8, typeName: 'Echo Req', code: 0, codeName: 'No Code', checksum: '0x4D2C',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x1A2B  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Payload Data (32 bytes)', dataVal: 'abcdefghijklmnopqrstuvwabcdefghi', dataKey: 'echo_data'
+            })
+          },
+          {
+            from: 'serverB', to: 'r2', kind: 'reply', pill: 'ICMP Type 0 (Echo Reply)',
+            calloutNode: 'serverB', calloutText: 'Server B gửi ICMP Type 0 Code 0 về Host A',
+            status: 'Server B đảo IP nguồn/đích, đặt Type = 0 (Echo Reply), giữ nguyên ID=0x1A2B, Seq=1 và Data.',
+            ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 0, typeName: 'Echo Reply', code: 0, codeName: 'No Code', checksum: '0x552C',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x1A2B  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Payload Data (32 bytes — giữ nguyên)', dataVal: 'abcdefghijklmnopqrstuvwabcdefghi', dataKey: 'echo_data'
+            })
+          },
+          {
+            from: 'r2', to: 'r1', kind: 'reply', pill: 'ICMP Type 0 (TTL=63)',
+            calloutNode: 'r2', calloutText: 'R2 chuyển tiếp Echo Reply về R1',
+            status: 'Router R2 định tuyến gói Echo Reply ngược về R1 (TTL=63).',
+            ipv4: { proto: '1 (ICMP)', ttl: 63, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 0, typeName: 'Echo Reply', code: 0, codeName: 'No Code', checksum: '0x552C',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x1A2B  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Payload Data (32 bytes — giữ nguyên)', dataVal: 'abcdefghijklmnopqrstuvwabcdefghi', dataKey: 'echo_data'
+            })
+          },
+          {
+            from: 'r1', to: 'hostA', kind: 'reply', pill: 'ICMP Type 0 (RTT=12ms)',
+            calloutNode: 'hostA', calloutText: 'Host A nhận Reply! Kết nối thông (RTT = 12ms)',
+            status: 'Hoàn tất! Host A khớp ID=0x1A2B & Seq=1, báo kết quả ping thành công (TTL=62, time=12ms).',
+            ipv4: { proto: '1 (ICMP)', ttl: 62, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 0, typeName: 'Echo Reply', code: 0, codeName: 'No Code', checksum: '0x552C',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x1A2B  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Payload Data (32 bytes — giữ nguyên)', dataVal: 'abcdefghijklmnopqrstuvwabcdefghi', dataKey: 'echo_data'
+            })
+          }
+        ]
+      },
+      {
+        id: 'unreachable',
+        shortType: 'Type 3',
+        name: 'Destination Unreachable',
+        subtitle: 'Không thể tới mạng / host / port / MTU',
+        category: 'Báo lỗi (Error)',
+        catStyle: 'bg-rose-100 text-rose-800',
+        rfc: 'RFC 792 / 1191',
+        desc: 'Khi Router hoặc Host đích không thể chuyển tiếp hoặc bàn giao gói IPv4 tới tiến trình nhận, thiết bị đó sẽ huỷ gói tin và gửi lại ICMP Type 3. Giá trị trường Code (0–15) cho biết chính xác lý do thất bại.',
+        showR3: false,
+        subOptionsLabel: 'Chọn mã lỗi (Code):',
+        subOptions: [
+          { id: 'c0', label: 'Code 0: Net Unreachable' },
+          { id: 'c1', label: 'Code 1: Host Unreachable' },
+          { id: 'c2', label: 'Code 2: Protocol Unreachable' },
+          { id: 'c3', label: 'Code 3: Port Unreachable' },
+          { id: 'c4', label: 'Code 4: Frag Needed (PMTUD)' }
+        ],
+        defaultSub: 'c3',
+        getLinkBadges: (sub) => {
+          if (sub === 'c4') return { 'r1-r2': 'WAN MTU = 1280B ⚠' };
+          if (sub === 'c0') return { 'r1-r2': 'Không có route 198.51.100.0/24' };
+          return { 'r1-r2': 'WAN 10.0.12.0/30' };
+        },
+        getNodeBadges: (sub) => {
+          if (sub === 'c1') return { serverB: 'ARP thất bại ❌' };
+          if (sub === 'c2') return { serverB: 'Không hỗ trợ Proto 132' };
+          if (sub === 'c3') return { serverB: 'UDP 33434: CLOSED' };
+          return {};
+        },
+        buildSteps: (sub) => {
+          if (sub === 'c0') {
+            return [
+              {
+                from: 'hostA', to: 'r1', kind: 'request', pill: 'IPv4 → 198.51.100.5',
+                calloutNode: 'r1', calloutText: 'R1: Không tìm thấy route tới 198.51.100.0/24 ❌',
+                status: 'Host A gửi gói tin tới 198.51.100.5. Router R1 tra bảng định tuyến nhưng không có đường đi (kể cả default route) → huỷ gói.',
+                ipv4: { proto: '6 (TCP)', ttl: 64, df: '1', src: '192.168.1.10', dst: '198.51.100.5' },
+                header: makeTriggerHeader({
+                  col1Label: 'Src Port (16b)', col1Val: '51420', col2Label: 'Dst Port (16b)', col2Val: '443 (HTTPS)',
+                  row2Label: 'TCP Flags / Seq', row2Val: 'SYN  |  Seq = 100421',
+                  dataLabel: 'Ghi chú định tuyến', dataVal: 'Đích 198.51.100.5 không khớp bất kỳ mục nào trong bảng định tuyến R1'
+                })
+              },
+              {
+                from: 'r1', to: 'hostA', kind: 'error', pill: 'ICMP Type 3 / Code 0',
+                calloutNode: 'hostA', calloutText: 'Host A nhận Type 3 Code 0 (Network Unreachable)',
+                status: 'Router R1 gửi lại ICMP Type 3 Code 0 kèm IPv4 Header gốc + 8 byte đầu TCP để Host A dừng kết nối.',
+                ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '192.168.1.1', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 3, typeName: 'Dest Unreach', code: 0, codeName: 'Net Unreach', checksum: '0x9A11',
+                  restLabel: 'Unused (32b — luôn bằng 0)', restVal: '0x00000000', restKey: 'unused',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu dữ liệu gốc', dataVal: 'Src: 192.168.1.10 → Dst: 198.51.100.5 | TCP 51420→443', dataKey: 'error_data'
+                })
+              }
+            ];
+          }
+          if (sub === 'c1') {
+            return [
+              {
+                from: 'hostA', to: 'r1', kind: 'request', pill: 'IPv4 → 203.0.113.99',
+                calloutNode: 'r1', calloutText: 'R1 chuyển tiếp về mạng đích 203.0.113.0/24',
+                status: 'Host A gửi gói tin tới 203.0.113.99. R1 có tuyến đường đi tới subnet đích nên chuyển tiếp sang R2.',
+                ipv4: { proto: '6 (TCP)', ttl: 64, df: '1', src: '192.168.1.10', dst: '203.0.113.99' },
+                header: makeTriggerHeader({
+                  col1Label: 'Src Port (16b)', col1Val: '52010', col2Label: 'Dst Port (16b)', col2Val: '80 (HTTP)',
+                  row2Label: 'TCP Flags', row2Val: 'SYN  |  Đích thuộc subnet 203.0.113.0/24',
+                  dataLabel: 'Trạng thái', dataVal: 'Đang định tuyến đến router cuối R2'
+                })
+              },
+              {
+                from: 'r1', to: 'r2', kind: 'request', pill: 'IPv4 → 203.0.113.99',
+                calloutNode: 'r2', calloutText: 'R2 gửi ARP tìm 203.0.113.99 nhưng không ai trả lời ❌',
+                status: 'Router R2 kết nối trực tiếp mạng 203.0.113.0/24 nhưng truy vấn ARP tìm MAC của 203.0.113.99 hết thời gian (Host offline).',
+                ipv4: { proto: '6 (TCP)', ttl: 63, df: '1', src: '192.168.1.10', dst: '203.0.113.99' },
+                header: makeTriggerHeader({
+                  col1Label: 'ARP Request', col1Val: 'Who has 203.0.113.99?', col2Label: 'Kết quả', col2Val: 'Timeout (No Reply)',
+                  row2Label: 'Xử lý tại R2', row2Val: 'Huỷ gói IPv4 và sinh thông điệp ICMP Type 3 Code 1',
+                  dataLabel: 'Chi tiết', dataVal: 'Mạng đích tồn tại nhưng máy đích không hoạt động'
+                })
+              },
+              {
+                from: 'r2', to: 'r1', kind: 'error', pill: 'ICMP Type 3 / Code 1',
+                calloutNode: 'r2', calloutText: 'R2 gửi ICMP Type 3 Code 1 (Host Unreachable)',
+                status: 'Router R2 gửi ICMP Type 3 Code 1 ngược về nguồn 192.168.1.10.',
+                ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '10.0.12.2', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 3, typeName: 'Dest Unreach', code: 1, codeName: 'Host Unreach', checksum: '0x8C42',
+                  restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu dữ liệu gốc', dataVal: 'Src: 192.168.1.10 → Dst: 203.0.113.99 | TCP 52010→80', dataKey: 'error_data'
+                })
+              },
+              {
+                from: 'r1', to: 'hostA', kind: 'error', pill: 'ICMP Type 3 / Code 1',
+                calloutNode: 'hostA', calloutText: 'Host A nhận báo lỗi Host Unreachable',
+                status: 'Host A nhận ICMP Type 3 Code 1 từ R2 và báo lỗi không liên lạc được với máy đích.',
+                ipv4: { proto: '1 (ICMP)', ttl: 63, df: '0', src: '10.0.12.2', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 3, typeName: 'Dest Unreach', code: 1, codeName: 'Host Unreach', checksum: '0x8C42',
+                  restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu dữ liệu gốc', dataVal: 'Src: 192.168.1.10 → Dst: 203.0.113.99 | TCP 52010→80', dataKey: 'error_data'
+                })
+              }
+            ];
+          }
+          if (sub === 'c2') {
+            return [
+              {
+                from: 'hostA', to: 'r1', kind: 'request', pill: 'IPv4 Proto=132 (SCTP)',
+                calloutNode: 'hostA', calloutText: 'Host A gửi gói IPv4 mang giao thức SCTP (Proto=132)',
+                status: 'Host A gửi gói tin sử dụng giao thức tầng giao vận SCTP (IPv4 Protocol = 132) tới Server B.',
+                ipv4: { proto: '132 (SCTP)', ttl: 64, df: '1', src: '192.168.1.10', dst: '203.0.113.50' },
+                header: makeTriggerHeader({
+                  col1Label: 'IPv4 Protocol', col1Val: '132 (SCTP)', col2Label: 'Đích', col2Val: '203.0.113.50',
+                  row2Label: 'SCTP Header', row2Val: 'Src Port: 49152  |  Dst Port: 9899',
+                  dataLabel: 'Ghi chú', dataVal: 'Router chỉ định tuyến theo IP nên vẫn chuyển tiếp bình thường'
+                })
+              },
+              {
+                from: 'r1', to: 'r2', kind: 'request', pill: 'IPv4 Proto=132',
+                calloutNode: 'r1', calloutText: 'R1 & R2 chuyển tiếp gói tin đến Server B',
+                status: 'Các router trung gian chuyển tiếp gói tin tới Server B.',
+                ipv4: { proto: '132 (SCTP)', ttl: 63, df: '1', src: '192.168.1.10', dst: '203.0.113.50' },
+                header: makeTriggerHeader({
+                  col1Label: 'IPv4 Protocol', col1Val: '132 (SCTP)', col2Label: 'TTL', col2Val: '63',
+                  row2Label: 'SCTP Header', row2Val: 'Src Port: 49152  |  Dst Port: 9899',
+                  dataLabel: 'Ghi chú', dataVal: 'Đang đi qua mạng lõi'
+                })
+              },
+              {
+                from: 'r2', to: 'serverB', kind: 'request', pill: 'IPv4 Proto=132',
+                calloutNode: 'serverB', calloutText: 'Server B không hỗ trợ Protocol 132 ❌ → gửi Type 3/2',
+                status: 'Server B nhận gói tin nhưng hệ điều hành không bật module giao thức 132 (SCTP) → huỷ gói và tạo ICMP Type 3 Code 2.',
+                ipv4: { proto: '132 (SCTP)', ttl: 62, df: '1', src: '192.168.1.10', dst: '203.0.113.50' },
+                header: makeTriggerHeader({
+                  col1Label: 'IPv4 Protocol', col1Val: '132 (SCTP)', col2Label: 'Trạng thái', col2Val: 'Unsupported',
+                  row2Label: 'Xử lý tại Server B', row2Val: 'Không có tầng giao vận tương ứng → sinh ICMP Type 3 Code 2',
+                  dataLabel: 'Chi tiết', dataVal: 'Chỉ máy đích (end host) mới sinh Code 2'
+                })
+              },
+              {
+                from: 'serverB', to: 'r2', kind: 'error', pill: 'ICMP Type 3 / Code 2',
+                calloutNode: 'serverB', calloutText: 'Server B phản hồi Type 3 Code 2 (Protocol Unreachable)',
+                status: 'Server B gửi gói ICMP Type 3 Code 2 trở về Host A.',
+                ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 3, typeName: 'Dest Unreach', code: 2, codeName: 'Proto Unreach', checksum: '0x7B29',
+                  restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu dữ liệu gốc', dataVal: 'Proto=132 | Src: 192.168.1.10 → Dst: 203.0.113.50', dataKey: 'error_data'
+                })
+              },
+              {
+                from: 'r2', to: 'r1', kind: 'error', pill: 'ICMP Type 3 / Code 2',
+                calloutNode: 'r2', calloutText: 'R2 chuyển tiếp báo lỗi về R1',
+                status: 'Router R2 chuyển tiếp gói báo lỗi về mạng LAN của Host A.',
+                ipv4: { proto: '1 (ICMP)', ttl: 63, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 3, typeName: 'Dest Unreach', code: 2, codeName: 'Proto Unreach', checksum: '0x7B29',
+                  restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu dữ liệu gốc', dataVal: 'Proto=132 | Src: 192.168.1.10 → Dst: 203.0.113.50', dataKey: 'error_data'
+                })
+              },
+              {
+                from: 'r1', to: 'hostA', kind: 'error', pill: 'ICMP Type 3 / Code 2',
+                calloutNode: 'hostA', calloutText: 'Host A nhận Type 3 Code 2 (Protocol Unreachable)',
+                status: 'Host A biết Server B không hỗ trợ giao thức SCTP (132).',
+                ipv4: { proto: '1 (ICMP)', ttl: 62, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 3, typeName: 'Dest Unreach', code: 2, codeName: 'Proto Unreach', checksum: '0x7B29',
+                  restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu dữ liệu gốc', dataVal: 'Proto=132 | Src: 192.168.1.10 → Dst: 203.0.113.50', dataKey: 'error_data'
+                })
+              }
+            ];
+          }
+          if (sub === 'c4') {
+            return [
+              {
+                from: 'hostA', to: 'r1', kind: 'request', pill: 'IPv4 1500B (DF=1)',
+                calloutNode: 'r1', calloutText: 'R1: Gói 1500B > MTU 1280B và DF=1 → Huỷ gói ❌',
+                status: 'Host A gửi gói tin 1500 byte có bật cờ DF=1 (Don\'t Fragment). Cổng ra sang R2 chỉ có MTU = 1280 byte nên R1 buộc phải huỷ gói.',
+                ipv4: { proto: '6 (TCP)', ttl: 64, df: '1 (DF Set)', src: '192.168.1.10', dst: '203.0.113.50' },
+                header: makeTriggerHeader({
+                  col1Label: 'Total Length', col1Val: '1500 bytes', col2Label: 'IPv4 Flags', col2Val: 'DF = 1 (Cấm phân mảnh)',
+                  row2Label: 'Giới hạn đường truyền R1 → R2', row2Val: 'Next-Hop MTU = 1280 bytes (< 1500 bytes)',
+                  dataLabel: 'Cơ chế PMTUD (RFC 1191)', dataVal: 'R1 phải báo lại Next-Hop MTU trong ICMP Type 3 Code 4'
+                })
+              },
+              {
+                from: 'r1', to: 'hostA', kind: 'error', pill: 'ICMP Type 3/4 (MTU=1280)',
+                calloutNode: 'hostA', calloutText: 'Host A nhận Type 3 Code 4 → hạ kích thước xuống 1280B',
+                status: 'Router R1 trả về ICMP Type 3 Code 4 chứa Next-Hop MTU = 1280 ở 2 byte cuối của Rest of Header.',
+                ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '192.168.1.1', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 3, typeName: 'Dest Unreach', code: 4, codeName: 'Frag Needed', checksum: '0x6F04',
+                  restLabel: 'Unused (16b) | Next-Hop MTU (16b — RFC 1191)', restVal: '0x0000  |  MTU = 1280 (0x0500)', restKey: 'mtu',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu TCP', dataVal: 'TotalLen=1500, DF=1 | Src: 192.168.1.10 → Dst: 203.0.113.50', dataKey: 'error_data'
+                })
+              },
+              {
+                from: 'hostA', to: 'r1', kind: 'reply', pill: 'Gửi lại IPv4 1280B ✓',
+                calloutNode: 'r1', calloutText: 'Gói 1280B khớp MTU → R1 chuyển tiếp thành công ✓',
+                status: 'Nhờ Path MTU Discovery, Host A tự điều chỉnh gói tin xuống 1280 byte và gửi lại thành công qua R1!',
+                ipv4: { proto: '6 (TCP)', ttl: 64, df: '1 (DF Set)', src: '192.168.1.10', dst: '203.0.113.50' },
+                header: makeTriggerHeader({
+                  col1Label: 'Total Length', col1Val: '1280 bytes ✓', col2Label: 'IPv4 Flags', col2Val: 'DF = 1',
+                  row2Label: 'Kết quả PMTUD', row2Val: 'Đi qua liên kết MTU 1280B mà không cần phân mảnh',
+                  dataLabel: 'Payload TCP', dataVal: 'Dữ liệu ứng dụng được chia phân đoạn (MSS) nhỏ hơn'
+                })
+              }
+            ];
+          }
+          // Default c3: Port Unreachable
+          return [
+            {
+              from: 'hostA', to: 'r1', kind: 'request', pill: 'UDP → Port 33434',
+              calloutNode: 'hostA', calloutText: 'Host A gửi gói UDP tới cổng 33434 trên Server B',
+              status: 'Host A gửi gói UDP đến cổng đích 33434 của Server B (tình huống rất phổ biến ở cuối lệnh traceroute trên Linux/macOS).',
+              ipv4: { proto: '17 (UDP)', ttl: 64, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'UDP Src Port (16b)', col1Val: '54321', col2Label: 'UDP Dst Port (16b)', col2Val: '33434',
+                row2Label: 'UDP Length | Checksum', row2Val: 'Length = 40 bytes  |  Checksum = 0x3C1A',
+                dataLabel: 'UDP Payload', dataVal: 'Dữ liệu thăm dò (32 bytes)'
+              })
+            },
+            {
+              from: 'r1', to: 'r2', kind: 'request', pill: 'UDP → Port 33434',
+              calloutNode: 'r1', calloutText: 'R1 chuyển tiếp gói UDP sang R2',
+              status: 'Router R1 định tuyến gói UDP tới R2 (TTL=63).',
+              ipv4: { proto: '17 (UDP)', ttl: 63, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'UDP Src Port (16b)', col1Val: '54321', col2Label: 'UDP Dst Port (16b)', col2Val: '33434',
+                row2Label: 'UDP Length | Checksum', row2Val: 'Length = 40 bytes  |  Checksum = 0x3C1A',
+                dataLabel: 'UDP Payload', dataVal: 'Dữ liệu thăm dò (32 bytes)'
+              })
+            },
+            {
+              from: 'r2', to: 'serverB', kind: 'request', pill: 'UDP → Port 33434',
+              calloutNode: 'serverB', calloutText: 'Server B: Cổng UDP 33434 đang đóng ❌ → tạo Type 3/3',
+              status: 'Server B nhận gói UDP nhưng không có ứng dụng nào đang lắng nghe trên cổng 33434 → sinh ICMP Type 3 Code 3.',
+              ipv4: { proto: '17 (UDP)', ttl: 62, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'UDP Src Port (16b)', col1Val: '54321', col2Label: 'UDP Dst Port (16b)', col2Val: '33434 (CLOSED)',
+                row2Label: 'Xử lý tại Server B', row2Val: 'Không có socket UDP:33434 → sinh ICMP Type 3 Code 3',
+                dataLabel: 'Ghi chú', dataVal: '8 byte đầu UDP header (chứa Src/Dst Port) sẽ được chép vào gói ICMP Error'
+              })
+            },
+            {
+              from: 'serverB', to: 'r2', kind: 'error', pill: 'ICMP Type 3 / Code 3',
+              calloutNode: 'serverB', calloutText: 'Server B gửi Type 3 Code 3 (Port Unreachable)',
+              status: 'Server B trả về ICMP Type 3 Code 3 kèm IPv4 header gốc và 8 byte UDP header (cổng 54321→33434).',
+              ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+              header: makeIcmpHeader({
+                type: 3, typeName: 'Dest Unreach', code: 3, codeName: 'Port Unreach', checksum: '0xA218',
+                restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu UDP gốc', dataVal: 'IPv4(192.168.1.10→203.0.113.50) + UDP(54321→33434)', dataKey: 'error_data'
+              })
+            },
+            {
+              from: 'r2', to: 'r1', kind: 'error', pill: 'ICMP Type 3 / Code 3',
+              calloutNode: 'r2', calloutText: 'R2 chuyển tiếp báo lỗi về R1',
+              status: 'Router R2 chuyển tiếp gói ICMP Error về R1.',
+              ipv4: { proto: '1 (ICMP)', ttl: 63, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+              header: makeIcmpHeader({
+                type: 3, typeName: 'Dest Unreach', code: 3, codeName: 'Port Unreach', checksum: '0xA218',
+                restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu UDP gốc', dataVal: 'IPv4(192.168.1.10→203.0.113.50) + UDP(54321→33434)', dataKey: 'error_data'
+              })
+            },
+            {
+              from: 'r1', to: 'hostA', kind: 'error', pill: 'ICMP Type 3 / Code 3',
+              calloutNode: 'hostA', calloutText: 'Host A nhận Port Unreachable → xác nhận đã chạm đích!',
+              status: 'Host A đối chiếu 8 byte UDP gốc để biết đúng cổng 33434 bị đóng (với traceroute, đây là tín hiệu dừng dò đường).',
+              ipv4: { proto: '1 (ICMP)', ttl: 62, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+              header: makeIcmpHeader({
+                type: 3, typeName: 'Dest Unreach', code: 3, codeName: 'Port Unreach', checksum: '0xA218',
+                restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu UDP gốc', dataVal: 'IPv4(192.168.1.10→203.0.113.50) + UDP(54321→33434)', dataKey: 'error_data'
+              })
+            }
+          ];
+        }
+      },
+      {
+        id: 'time_exceeded',
+        shortType: 'Type 11',
+        name: 'Time Exceeded',
+        subtitle: 'Hết TTL trên đường đi / Quá hạn ghép mảnh',
+        category: 'Báo lỗi (Error)',
+        catStyle: 'bg-rose-100 text-rose-800',
+        rfc: 'RFC 792',
+        desc: 'Mỗi Router khi chuyển tiếp gói IPv4 sẽ trừ TTL đi 1. Nếu TTL về 0, Router huỷ gói và gửi ICMP Type 11 Code 0 (nền tảng của công cụ traceroute). Nếu máy đích chờ quá lâu mà không nhận đủ các mảnh phân mảnh IPv4, nó gửi Type 11 Code 1.',
+        showR3: false,
+        subOptionsLabel: 'Chọn kịch bản Time Exceeded:',
+        subOptions: [
+          { id: 'ttl1', label: 'Code 0: Traceroute (TTL = 1)' },
+          { id: 'ttl2', label: 'Code 0: Traceroute (TTL = 2)' },
+          { id: 'frag', label: 'Code 1: Fragment Reassembly Timeout' }
+        ],
+        defaultSub: 'ttl1',
+        getLinkBadges: (sub) => sub === 'frag' ? { 'r1-r2': 'Mất phân mảnh #2 ⚠' } : { 'r1-r2': 'Hop 1: R1 | Hop 2: R2' },
+        getNodeBadges: (sub) => sub === 'frag' ? { serverB: 'Reassembly Timer hết hạn' } : {},
+        buildSteps: (sub) => {
+          if (sub === 'ttl1') {
+            return [
+              {
+                from: 'hostA', to: 'r1', kind: 'request', pill: 'Probe (TTL = 1)',
+                calloutNode: 'r1', calloutText: 'R1 trừ TTL: 1 → 0 ❌ Huỷ gói & sinh Type 11/0',
+                status: 'Host A gửi gói thăm dò với TTL = 1. Router R1 nhận gói, trừ TTL xuống 0 → huỷ gói để chống vòng lặp định tuyến.',
+                ipv4: { proto: '1 (ICMP)', ttl: 1, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+                header: makeIcmpHeader({
+                  type: 8, typeName: 'Echo Req', code: 0, codeName: 'No Code', checksum: '0x4D2D',
+                  restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x2026  |  Seq = 1 (TTL=1)', restKey: 'id_seq',
+                  dataLabel: 'Payload thăm dò', dataVal: 'Traceroute probe #1 (chỉ đi được 1 hop)', dataKey: 'echo_data'
+                })
+              },
+              {
+                from: 'r1', to: 'hostA', kind: 'error', pill: 'ICMP Type 11 / Code 0',
+                calloutNode: 'hostA', calloutText: 'Host A phát hiện Hop #1 là R1 (192.168.1.1)!',
+                status: 'R1 trả về ICMP Type 11 Code 0 (TTL Exceeded in Transit). Host A ghi nhận Hop #1 = 192.168.1.1.',
+                ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '192.168.1.1', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 11, typeName: 'Time Exceeded', code: 0, codeName: 'TTL = 0', checksum: '0xB409',
+                  restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu gói gốc', dataVal: 'Src: 192.168.1.10 → Dst: 203.0.113.50 | TTL=0', dataKey: 'error_data'
+                })
+              }
+            ];
+          }
+          if (sub === 'ttl2') {
+            return [
+              {
+                from: 'hostA', to: 'r1', kind: 'request', pill: 'Probe (TTL = 2)',
+                calloutNode: 'r1', calloutText: 'R1 trừ TTL: 2 → 1, chuyển tiếp sang R2',
+                status: 'Host A tăng TTL = 2 để dò Hop tiếp theo. R1 giảm TTL từ 2 xuống 1 rồi chuyển tiếp sang R2.',
+                ipv4: { proto: '1 (ICMP)', ttl: 2, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+                header: makeIcmpHeader({
+                  type: 8, typeName: 'Echo Req', code: 0, codeName: 'No Code', checksum: '0x4D2E',
+                  restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x2026  |  Seq = 2 (TTL=2)', restKey: 'id_seq',
+                  dataLabel: 'Payload thăm dò', dataVal: 'Traceroute probe #2 (đi được 2 hop)', dataKey: 'echo_data'
+                })
+              },
+              {
+                from: 'r1', to: 'r2', kind: 'request', pill: 'Probe (TTL = 1)',
+                calloutNode: 'r2', calloutText: 'R2 trừ TTL: 1 → 0 ❌ Huỷ gói & sinh Type 11/0',
+                status: 'Router R2 giảm TTL từ 1 xuống 0 → huỷ gói và tạo gói báo lỗi ICMP Type 11 Code 0.',
+                ipv4: { proto: '1 (ICMP)', ttl: 1, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+                header: makeIcmpHeader({
+                  type: 8, typeName: 'Echo Req', code: 0, codeName: 'No Code', checksum: '0x4D2E',
+                  restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x2026  |  Seq = 2', restKey: 'id_seq',
+                  dataLabel: 'Payload thăm dò', dataVal: 'Hết TTL tại Router R2 (10.0.12.2)', dataKey: 'echo_data'
+                })
+              },
+              {
+                from: 'r2', to: 'r1', kind: 'error', pill: 'ICMP Type 11 / Code 0',
+                calloutNode: 'r2', calloutText: 'R2 gửi Type 11 Code 0 về Host A',
+                status: 'Router R2 gửi ICMP Type 11 Code 0 về 192.168.1.10 qua R1.',
+                ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '10.0.12.2', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 11, typeName: 'Time Exceeded', code: 0, codeName: 'TTL = 0', checksum: '0xB41A',
+                  restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu gói gốc', dataVal: 'Src: 192.168.1.10 → Dst: 203.0.113.50 | TTL=0 tại R2', dataKey: 'error_data'
+                })
+              },
+              {
+                from: 'r1', to: 'hostA', kind: 'error', pill: 'ICMP Type 11 / Code 0',
+                calloutNode: 'hostA', calloutText: 'Host A phát hiện Hop #2 là R2 (10.0.12.2)!',
+                status: 'Host A nhận báo lỗi từ 10.0.12.2 và ghi nhận Hop #2 = R2.',
+                ipv4: { proto: '1 (ICMP)', ttl: 63, df: '0', src: '10.0.12.2', dst: '192.168.1.10' },
+                header: makeIcmpHeader({
+                  type: 11, typeName: 'Time Exceeded', code: 0, codeName: 'TTL = 0', checksum: '0xB41A',
+                  restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                  dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu gói gốc', dataVal: 'Src: 192.168.1.10 → Dst: 203.0.113.50 | TTL=0 tại R2', dataKey: 'error_data'
+                })
+              }
+            ];
+          }
+          // Code 1: Fragment reassembly timeout
+          return [
+            {
+              from: 'hostA', to: 'r1', kind: 'request', pill: 'Frag #1 (MF=1, Off=0)',
+              calloutNode: 'hostA', calloutText: 'Host A gửi mảnh IPv4 đầu tiên (Offset=0, MF=1)',
+              status: 'Gói tin bị phân mảnh làm 2 phần. Mảnh #1 (Offset=0, More Fragments=1) đi tới Server B.',
+              ipv4: { proto: '17 (UDP)', ttl: 64, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'IP ID (16b)', col1Val: '0x88F1', col2Label: 'Flags / Offset', col2Val: 'MF = 1, Offset = 0',
+                row2Label: 'Trạng thái ghép mảnh', row2Val: 'Mảnh #1 (chứa UDP header gốc) đang di chuyển tới đích',
+                dataLabel: 'Dữ liệu mảnh #1', dataVal: '1480 bytes đầu của gói IPv4 gốc', key: 'ip_frag'
+              })
+            },
+            {
+              from: 'r1', to: 'serverB', kind: 'request', pill: 'Frag #1 tới đích (Chờ #2...)',
+              calloutNode: 'serverB', calloutText: 'Server B nhận mảnh #1, bật timer chờ mảnh #2 (bị mất ❌)',
+              status: 'Mảnh #1 đến Server B, nhưng mảnh #2 bị rớt trên mạng WAN. Bộ đếm ghép mảnh (Reassembly Timer) tại Server B hết hạn!',
+              ipv4: { proto: '17 (UDP)', ttl: 62, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'IP ID (16b)', col1Val: '0x88F1', col2Label: 'Reassembly Timer', col2Val: 'EXPIRED (Timeout)',
+                row2Label: 'Xử lý tại Server B', row2Val: 'Huỷ mảnh #1 và sinh ICMP Type 11 Code 1 (vì đã nhận được mảnh Offset=0)',
+                dataLabel: 'Lưu ý RFC 792', dataVal: 'Chỉ gửi Type 11 Code 1 nếu máy đích đã nhận được mảnh đầu tiên (Offset=0)', key: 'ip_frag'
+              })
+            },
+            {
+              from: 'serverB', to: 'r2', kind: 'error', pill: 'ICMP Type 11 / Code 1',
+              calloutNode: 'serverB', calloutText: 'Server B gửi Type 11 Code 1 (Reassembly Timeout)',
+              status: 'Server B phản hồi ICMP Type 11 Code 1 về Host A để thông báo ghép mảnh thất bại.',
+              ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+              header: makeIcmpHeader({
+                type: 11, typeName: 'Time Exceeded', code: 1, codeName: 'Frag Reasm', checksum: '0xC102',
+                restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                dataLabel: 'Original IPv4 Header mảnh #1 + 8 byte đầu UDP', dataVal: 'IP ID=0x88F1, Offset=0 | Src: 192.168.1.10 → Dst: 203.0.113.50', dataKey: 'error_data'
+              })
+            },
+            {
+              from: 'r2', to: 'hostA', kind: 'error', pill: 'ICMP Type 11 / Code 1',
+              calloutNode: 'hostA', calloutText: 'Host A nhận báo lỗi quá hạn ghép phân mảnh',
+              status: 'Host A nhận ICMP Type 11 Code 1 và biết gói phân mảnh ID=0x88F1 không tới đích trọn vẹn.',
+              ipv4: { proto: '1 (ICMP)', ttl: 62, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+              header: makeIcmpHeader({
+                type: 11, typeName: 'Time Exceeded', code: 1, codeName: 'Frag Reasm', checksum: '0xC102',
+                restLabel: 'Unused (32b)', restVal: '0x00000000', restKey: 'unused',
+                dataLabel: 'Original IPv4 Header mảnh #1 + 8 byte đầu UDP', dataVal: 'IP ID=0x88F1, Offset=0 | Src: 192.168.1.10 → Dst: 203.0.113.50', dataKey: 'error_data'
+              })
+            }
+          ];
+        }
+      },
+      {
+        id: 'redirect',
+        shortType: 'Type 5',
+        name: 'ICMP Redirect',
+        subtitle: 'Chỉ dẫn sang Router tối ưu hơn cùng LAN',
+        category: 'Điều khiển định tuyến',
+        catStyle: 'bg-violet-100 text-violet-800',
+        rfc: 'RFC 792',
+        desc: 'Khi Host A gửi gói tin qua Default Gateway R1 (192.168.1.1), nhưng R1 thấy đường tốt nhất lại đi qua Router R3 (192.168.1.2) nằm trên CÙNG mạng LAN, R1 vừa chuyển tiếp gói tin sang R3 vừa gửi ICMP Type 5 bảo Host A lần sau gửi thẳng cho R3.',
+        showR3: true,
+        subOptionsLabel: 'Chọn Code Redirect:',
+        subOptions: [
+          { id: 'c1', label: 'Code 1: Redirect for Host (phổ biến)' },
+          { id: 'c0', label: 'Code 0: Redirect for Network' }
+        ],
+        defaultSub: 'c1',
+        getLinkBadges: () => ({ 'r3-serverB': 'Đường trực tiếp tối ưu ✓' }),
+        getNodeBadges: () => ({ r3: 'Gateway mới: 192.168.1.2' }),
+        buildSteps: (sub) => {
+          const codeNum = sub === 'c0' ? 0 : 1;
+          const codeLabel = sub === 'c0' ? 'Redir Net' : 'Redir Host';
+          return [
+            {
+              from: 'hostA', to: 'r1', kind: 'request', pill: 'Gói #1 → R1 (Default GW)',
+              calloutNode: 'r1', calloutText: 'R1 thấy Next-Hop (R3) nằm cùng LAN 192.168.1.0/24!',
+              status: 'Host A chưa biết đường tắt nên gửi gói tin cho Server B qua Default Gateway R1 (192.168.1.1).',
+              ipv4: { proto: '6 (TCP)', ttl: 64, df: '1', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'L2 Next-Hop', col1Val: 'Router R1 (192.168.1.1)', col2Label: 'Đích IPv4', col2Val: '203.0.113.50',
+                row2Label: 'Phát hiện tại R1', row2Val: 'Cổng vào == Cổng ra (LAN 192.168.1.0/24) → Đường đi chưa tối ưu!',
+                dataLabel: 'Hành động của R1', dataVal: 'Chuyển tiếp gói #1 sang R3 VÀ gửi ICMP Type 5 về Host A'
+              })
+            },
+            {
+              from: 'r1', to: 'r3', kind: 'request', pill: 'R1 chuyển tiếp → R3',
+              calloutNode: 'r3', calloutText: 'R1 vẫn chuyển tiếp gói #1 sang R3 (không làm mất gói)',
+              status: 'R1 không huỷ gói tin — nó chuyển tiếp gói #1 sang R3 (192.168.1.2) để đi thẳng tới Server B.',
+              ipv4: { proto: '6 (TCP)', ttl: 63, df: '1', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'L2 Next-Hop', col1Val: 'Router R3 (192.168.1.2)', col2Label: 'TTL', col2Val: '63',
+                row2Label: 'Chuyển tiếp', row2Val: 'R3 chuyển tiếp trực tiếp tới Server B',
+                dataLabel: 'Ghi chú', dataVal: 'Gói dữ liệu đầu tiên vẫn đến đích an toàn'
+              })
+            },
+            {
+              from: 'r1', to: 'hostA', kind: 'control', pill: `ICMP Type 5 / Code ${codeNum}`,
+              calloutNode: 'hostA', calloutText: 'Host A nhận Redirect → cập nhật GW = 192.168.1.2',
+              status: `Đồng thời, R1 gửi ICMP Type 5 Code ${codeNum} mang Gateway IP = 192.168.1.2 về Host A.`,
+              ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '192.168.1.1', dst: '192.168.1.10' },
+              header: makeIcmpHeader({
+                type: 5, typeName: 'Redirect', code: codeNum, codeName: codeLabel, checksum: '0x71E5',
+                restLabel: 'Gateway Internet Address (32b — IP của R3)', restVal: '192.168.1.2  (0xC0A80102)', restKey: 'gateway',
+                dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu gói gốc', dataVal: 'Src: 192.168.1.10 → Dst: 203.0.113.50', dataKey: 'error_data'
+              })
+            },
+            {
+              from: 'hostA', to: 'r3', kind: 'reply', pill: 'Gói #2 → thẳng R3 ✓',
+              calloutNode: 'r3', calloutText: 'Host A gửi thẳng Gói #2 tới R3 (bỏ qua R1)!',
+              status: 'Sau khi cập nhật bảng định tuyến tạm, các gói tin tiếp theo từ Host A đi thẳng sang R3 mà không qua R1 nữa.',
+              ipv4: { proto: '6 (TCP)', ttl: 64, df: '1', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'L2 Next-Hop mới', col1Val: 'Router R3 (192.168.1.2) ✓', col2Label: 'Đích IPv4', col2Val: '203.0.113.50',
+                row2Label: 'Hiệu quả', row2Val: 'Giảm 1 chặng nhảy thừa trên LAN',
+                dataLabel: 'Ghi chú bảo mật', dataVal: 'Nhiều mạng hiện đại tắt ICMP Redirect để tránh giả mạo định tuyến (MITM)'
+              })
+            },
+            {
+              from: 'r3', to: 'serverB', kind: 'reply', pill: 'R3 → Server B ✓',
+              calloutNode: 'serverB', calloutText: 'Gói #2 tới Server B theo đường tối ưu!',
+              status: 'Router R3 chuyển thẳng gói #2 tới Server B.',
+              ipv4: { proto: '6 (TCP)', ttl: 63, df: '1', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'Trạng thái', col1Val: 'Đường đi tối ưu hoàn tất', col2Label: 'TTL', col2Val: '63',
+                row2Label: 'Route Cache tại Host A', row2Val: '203.0.113.50 via 192.168.1.2',
+                dataLabel: 'Hoàn tất', dataVal: 'Mô phỏng ICMP Type 5 thành công'
+              })
+            }
+          ];
+        }
+      },
+      {
+        id: 'param_problem',
+        shortType: 'Type 12',
+        name: 'Parameter Problem',
+        subtitle: 'Lỗi cú pháp trong IPv4 Header',
+        category: 'Báo lỗi (Error)',
+        catStyle: 'bg-rose-100 text-rose-800',
+        rfc: 'RFC 792',
+        desc: 'Khi Router hoặc Host đích phát hiện lỗi bất hợp lệ trong IPv4 Header (ví dụ trường Option sai cú pháp, thiếu tùy chọn bắt buộc hoặc sai độ dài) và không thể tiếp tục xử lý gói tin, nó huỷ gói và gửi ICMP Type 12 kèm byte Pointer trỏ đúng vị trí byte bị lỗi.',
+        showR3: false,
+        subOptionsLabel: 'Chọn Code Parameter Problem:',
+        subOptions: [
+          { id: 'c0', label: 'Code 0: Pointer indicates error' },
+          { id: 'c1', label: 'Code 1: Missing required option' },
+          { id: 'c2', label: 'Code 2: Bad length' }
+        ],
+        defaultSub: 'c0',
+        getLinkBadges: () => ({ 'r1-r2': 'WAN 10.0.12.0/30' }),
+        getNodeBadges: () => ({ r1: 'Kiểm tra IPv4 Header' }),
+        buildSteps: (sub) => {
+          const map = {
+            c0: { code: 0, name: 'Pointer Err', ptr: 'Pointer = 20 (0x14) | Unused = 0x000000', desc: 'Byte thứ 20 (IPv4 Option) chứa giá trị sai định dạng' },
+            c1: { code: 1, name: 'Missing Opt', ptr: 'Pointer = 0 (Unused) | Thiếu tùy chọn bắt buộc', desc: 'Thiếu trường IPv4 Option bắt buộc theo chính sách mạng' },
+            c2: { code: 2, name: 'Bad Length',  ptr: 'Pointer = 2 (0x02) | Trường Total Length bất hợp lệ', desc: 'Độ dài IPv4 Header / Total Length không khớp gói tin thực tế' }
+          };
+          const cfg = map[sub] || map.c0;
+          return [
+            {
+              from: 'hostA', to: 'r1', kind: 'request', pill: 'IPv4 Header bị lỗi ⚠',
+              calloutNode: 'r1', calloutText: `R1 phát hiện lỗi IPv4 Header (${cfg.name}) ❌`,
+              status: `Host A gửi gói IPv4 nhưng phần Header bị hỏng (${cfg.desc}). Router R1 không thể phân tích → huỷ gói tin.`,
+              ipv4: { proto: '6 (TCP)', ttl: 64, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+              header: makeTriggerHeader({
+                col1Label: 'IHL / Total Length', col1Val: 'IHL = 6 (24B) — có Option', col2Label: 'Trạng thái Header', col2Val: 'Malformed ❌',
+                row2Label: 'Lỗi phát hiện tại R1', row2Val: cfg.desc,
+                dataLabel: 'Hành động', dataVal: `R1 huỷ gói tin và gửi ICMP Type 12 Code ${cfg.code}`
+              })
+            },
+            {
+              from: 'r1', to: 'hostA', kind: 'error', pill: `ICMP Type 12 / Code ${cfg.code}`,
+              calloutNode: 'hostA', calloutText: `Host A nhận Type 12 Code ${cfg.code} (Pointer chỉ vị trí lỗi)`,
+              status: `Router R1 gửi ICMP Type 12 Code ${cfg.code} về Host A. Byte đầu của Rest of Header chứa Pointer trỏ chính xác byte lỗi.`,
+              ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '192.168.1.1', dst: '192.168.1.10' },
+              header: makeIcmpHeader({
+                type: 12, typeName: 'Param Prob', code: cfg.code, codeName: cfg.name, checksum: '0xE314',
+                restLabel: 'Pointer (8b) | Unused (24b)', restVal: cfg.ptr, restKey: 'pointer',
+                dataLabel: 'Original IPv4 Header (kèm byte lỗi) + 8 byte đầu payload', dataVal: 'IPv4 Header gốc bị lỗi tại byte được Pointer chỉ định', dataKey: 'error_data'
+              })
+            }
+          ];
+        }
+      },
+      {
+        id: 'router_disc',
+        shortType: 'Type 10 / 9',
+        name: 'Router Solicitation & Advertisement',
+        subtitle: 'Khám phá Router mặc định trên LAN',
+        category: 'Khám phá mạng',
+        catStyle: 'bg-violet-100 text-violet-800',
+        rfc: 'RFC 1256',
+        desc: 'Khi một máy mới gia nhập mạng LAN (và không cấu hình thủ công Gateway), nó có thể gửi ICMP Type 10 (Router Solicitation) tới địa chỉ multicast 224.0.0.2. Các Router trên LAN sẽ trả lời bằng ICMP Type 9 (Router Advertisement) cung cấp địa chỉ IP của mình.',
+        showR3: false,
+        subOptionsLabel: null,
+        subOptions: null,
+        getLinkBadges: () => ({ 'hostA-r1': 'Multicast 224.0.0.2 (All-Routers)' }),
+        getNodeBadges: () => ({ r1: 'Quảng bá Gateway' }),
+        buildSteps: () => [
+          {
+            from: 'hostA', to: 'r1', kind: 'control', pill: 'ICMP Type 10 (Router Sol.)',
+            calloutNode: 'hostA', calloutText: 'Host A gửi Type 10 tới 224.0.0.2 hỏi tìm Router',
+            status: 'Host A vừa khởi động, gửi ICMP Type 10 Code 0 (Router Solicitation) tới nhóm multicast All-Routers (224.0.0.2).',
+            ipv4: { proto: '1 (ICMP)', ttl: 1, df: '0', src: '192.168.1.10', dst: '224.0.0.2' },
+            header: makeIcmpHeader({
+              type: 10, typeName: 'Router Sol', code: 0, codeName: 'No Code', checksum: '0xF5FF',
+              restLabel: 'Reserved (32b — luôn bằng 0)', restVal: '0x00000000', restKey: 'unused',
+              dataLabel: 'Payload', dataVal: '(Không có dữ liệu thêm — chỉ dài 8 byte)', dataKey: 'echo_data'
+            })
+          },
+          {
+            from: 'r1', to: 'hostA', kind: 'reply', pill: 'ICMP Type 9 (Router Adv.)',
+            calloutNode: 'hostA', calloutText: 'Host A học được Default Gateway: 192.168.1.1 ✓',
+            status: 'Router R1 phản hồi ICMP Type 9 Code 0 (Router Advertisement) thông báo địa chỉ 192.168.1.1, độ ưu tiên và thời gian sống 1800 giây.',
+            ipv4: { proto: '1 (ICMP)', ttl: 1, df: '0', src: '192.168.1.1', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 9, typeName: 'Router Adv', code: 0, codeName: 'No Code', checksum: '0x39A1',
+              restLabel: 'Num Addrs (8b) | Entry Size (8b) | Lifetime (16b)', restVal: 'Num = 1  |  Size = 2  |  Lifetime = 1800s', restKey: 'router_adv',
+              dataLabel: 'Router Address (32b) + Preference Level (32b)', dataVal: 'Router IP = 192.168.1.1  |  Preference = 0', dataKey: 'gateway'
+            })
+          }
+        ]
+      },
+      {
+        id: 'timestamp',
+        shortType: 'Type 13 / 14',
+        name: 'Timestamp Request & Reply',
+        subtitle: 'Đo độ trễ 1 chiều & đồng bộ thời gian',
+        category: 'Truy vấn / Thông tin',
+        catStyle: 'bg-emerald-100 text-emerald-800',
+        rfc: 'RFC 792',
+        desc: 'Host A gửi ICMP Type 13 (Timestamp Request) kèm mốc thời gian gửi (Originate Timestamp). Server B điền thêm thời điểm nhận (Receive) và thời điểm gửi trả (Transmit) rồi phản hồi ICMP Type 14 (Timestamp Reply).',
+        showR3: false,
+        subOptionsLabel: null,
+        subOptions: null,
+        getLinkBadges: () => ({ 'r1-r2': 'WAN 10.0.12.0/30' }),
+        getNodeBadges: () => ({}),
+        buildSteps: () => [
+          {
+            from: 'hostA', to: 'r1', kind: 'request', pill: 'ICMP Type 13 (TS Req)',
+            calloutNode: 'hostA', calloutText: 'Host A gửi Type 13 (Originate = 36,000,100 ms)',
+            status: 'Host A gửi ICMP Type 13 Code 0 ghi nhận Originate Timestamp = 36,000,100 ms (tính từ 00:00 UTC).',
+            ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+            header: makeIcmpHeader({
+              type: 13, typeName: 'TS Request', code: 0, codeName: 'No Code', checksum: '0x2B19',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x0912  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Originate | Receive | Transmit Timestamp (3 × 32b)', dataVal: 'Orig: 36000100 ms | Recv: 0 | Trans: 0', dataKey: 'ts_data'
+            })
+          },
+          {
+            from: 'r1', to: 'serverB', kind: 'request', pill: 'ICMP Type 13 → Server B',
+            calloutNode: 'serverB', calloutText: 'Server B ghi Receive & Transmit Timestamp → tạo Type 14',
+            status: 'Gói tin qua mạng lõi đến Server B. Server B ghi thời điểm nhận (36,000,108 ms) và gửi trả (36,000,109 ms).',
+            ipv4: { proto: '1 (ICMP)', ttl: 62, df: '0', src: '192.168.1.10', dst: '203.0.113.50' },
+            header: makeIcmpHeader({
+              type: 13, typeName: 'TS Request', code: 0, codeName: 'No Code', checksum: '0x2B19',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x0912  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Originate | Receive | Transmit Timestamp (3 × 32b)', dataVal: 'Orig: 36000100 ms | Đang điền Recv & Trans...', dataKey: 'ts_data'
+            })
+          },
+          {
+            from: 'serverB', to: 'r1', kind: 'reply', pill: 'ICMP Type 14 (TS Reply)',
+            calloutNode: 'serverB', calloutText: 'Server B gửi Type 14 Code 0 mang đủ 3 mốc thời gian',
+            status: 'Server B gửi ICMP Type 14 Code 0 chứa đầy đủ Originate, Receive và Transmit Timestamp.',
+            ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 14, typeName: 'TS Reply', code: 0, codeName: 'No Code', checksum: '0x1F80',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x0912  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Originate | Receive | Transmit Timestamp (3 × 32b)', dataVal: 'Orig: 36000100 | Recv: 36000108 | Trans: 36000109 ms', dataKey: 'ts_data'
+            })
+          },
+          {
+            from: 'r1', to: 'hostA', kind: 'reply', pill: 'ICMP Type 14 (Hoàn tất)',
+            calloutNode: 'hostA', calloutText: 'Host A nhận Type 14 → tính được độ trễ đi & về!',
+            status: 'Host A nhận gói Type 14 lúc 36,000,117 ms, từ đó tách riêng được độ trễ chiều đi (8ms) và chiều về (8ms).',
+            ipv4: { proto: '1 (ICMP)', ttl: 62, df: '0', src: '203.0.113.50', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 14, typeName: 'TS Reply', code: 0, codeName: 'No Code', checksum: '0x1F80',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x0912  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Originate | Receive | Transmit Timestamp (3 × 32b)', dataVal: 'Orig: 36000100 | Recv: 36000108 | Trans: 36000109 ms', dataKey: 'ts_data'
+            })
+          }
+        ]
+      },
+      {
+        id: 'source_quench',
+        deprecated: true,
+        shortType: 'Type 4',
+        name: 'Source Quench',
+        subtitle: 'Yêu cầu giảm tốc độ khi nghẽn (Ngừng dùng)',
+        category: 'Đã ngừng dùng (Deprecated)',
+        catStyle: 'bg-slate-200 text-slate-700',
+        rfc: 'RFC 792 / 6633',
+        desc: 'Theo RFC 792 ban đầu, khi Router trung gian bị đầy bộ đệm do lưu lượng quá tải, nó huỷ gói tin và gửi ngược ICMP Type 4 (Source Quench) để yêu cầu máy nguồn giảm tốc độ phát. Hiện cơ chế này đã bị bãi bỏ (RFC 6633) và thay bằng kiểm soát tắc nghẽn TCP & ECN vì dễ bị lợi dụng tấn công DoS và tự gây thêm nghẽn mạng.',
+        showR3: false,
+        subOptionsLabel: null,
+        subOptions: null,
+        linkBadges: { 'r1-r2': 'WAN tắc nghẽn 99% ⚠' },
+        nodeBadges: { r2: 'Queue đầy — Drop gói' },
+        buildSteps: () => [
+          {
+            from: 'hostA', to: 'r1', kind: 'request', pill: 'TCP Burst (Tốc độ cao)',
+            calloutNode: 'hostA', calloutText: 'Host A gửi luồng gói tin tốc độ cao về Server B',
+            status: 'Host A truyền liên tục nhiều gói TCP kích thước lớn tới Server B thông qua Default Gateway R1.',
+            ipv4: { proto: '6 (TCP)', ttl: 64, df: '1', src: '192.168.1.10', dst: '203.0.113.50' },
+            header: makeTriggerHeader({
+              col1Label: 'TCP Src Port (16b)', col1Val: '53100', col2Label: 'TCP Dst Port (16b)', col2Val: '443 (HTTPS)',
+              row2Label: 'Lưu lượng gửi', row2Val: 'Seq = 408201  |  Burst tốc độ cao (100 Mbps)',
+              dataLabel: 'TCP Payload', dataVal: '1460 bytes dữ liệu ứng dụng'
+            })
+          },
+          {
+            from: 'r1', to: 'r2', kind: 'request', pill: 'TCP Burst → R2',
+            calloutNode: 'r2', calloutText: 'R2 đầy bộ đệm (Queue Full) ❌ → Huỷ gói & tạo Type 4',
+            status: 'Router R1 chuyển tiếp sang R2. Tại R2, hàng đợi cổng ra bị quá tải → R2 buộc phải huỷ gói tin và tạo thông điệp ICMP Type 4 Code 0.',
+            ipv4: { proto: '6 (TCP)', ttl: 63, df: '1', src: '192.168.1.10', dst: '203.0.113.50' },
+            header: makeTriggerHeader({
+              col1Label: 'Trạng thái Buffer R2', col1Val: '100% FULL ❌', col2Label: 'Hành động', col2Val: 'Drop Packet',
+              row2Label: 'Phản ứng theo RFC 792', row2Val: 'Sinh ICMP Type 4 Code 0 (Source Quench) gửi ngược về Host A',
+              dataLabel: 'Lý do ngừng dùng (RFC 6633)', dataVal: 'Gửi thêm gói ICMP khi đang nghẽn càng làm mạng quá tải và dễ bị giả mạo'
+            })
+          },
+          {
+            from: 'r2', to: 'r1', kind: 'error', pill: 'ICMP Type 4 (Source Quench)',
+            calloutNode: 'r2', calloutText: 'R2 gửi ICMP Type 4 Code 0 yêu cầu giảm tốc',
+            status: 'Router R2 gửi gói ICMP Type 4 Code 0 kèm IPv4 Header gốc + 8 byte đầu TCP về nguồn 192.168.1.10.',
+            ipv4: { proto: '1 (ICMP)', ttl: 64, df: '0', src: '10.0.12.2', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 4, typeName: 'Src Quench', code: 0, codeName: 'No Code', checksum: '0x91C0',
+              restLabel: 'Unused (32b — luôn bằng 0)', restVal: '0x00000000', restKey: 'unused',
+              dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu TCP gốc', dataVal: 'Src: 192.168.1.10 → Dst: 203.0.113.50 | TCP 53100→443', dataKey: 'error_data'
+            })
+          },
+          {
+            from: 'r1', to: 'hostA', kind: 'error', pill: 'ICMP Type 4 (Giảm tốc!)',
+            calloutNode: 'hostA', calloutText: 'Host A nhận Type 4 → hạ tốc độ (Hệ thống mới bỏ qua)',
+            status: 'Host A nhận ICMP Type 4 và giảm tốc độ truyền (theo RFC 792 cũ). Trên OS hiện đại (RFC 6633), gói này bị bỏ qua hoàn toàn.',
+            ipv4: { proto: '1 (ICMP)', ttl: 63, df: '0', src: '10.0.12.2', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 4, typeName: 'Src Quench', code: 0, codeName: 'No Code', checksum: '0x91C0',
+              restLabel: 'Unused (32b — luôn bằng 0)', restVal: '0x00000000', restKey: 'unused',
+              dataLabel: 'Original IPv4 Header (20B) + 8 byte đầu TCP gốc', dataVal: 'Src: 192.168.1.10 → Dst: 203.0.113.50 | TCP 53100→443', dataKey: 'error_data'
+            })
+          }
+        ]
+      },
+      {
+        id: 'info_req',
+        deprecated: true,
+        shortType: 'Type 15 / 16',
+        name: 'Information Request & Reply',
+        subtitle: 'Tự tìm số hiệu mạng IPv4 (Ngừng dùng)',
+        category: 'Đã ngừng dùng (Deprecated)',
+        catStyle: 'bg-slate-200 text-slate-700',
+        rfc: 'RFC 792 / 6918',
+        desc: 'Trong thiết kế IPv4 sơ khai (RFC 792), một máy trạm không ổ đĩa mới khởi động chỉ biết phần Host ID của mình nhưng chưa biết Network ID sẽ gửi ICMP Type 15 (Information Request) với phần mạng = 0. Router trên LAN phản hồi bằng ICMP Type 16 (Information Reply) chứa đầy đủ địa chỉ IP. Hiện đã ngừng dùng (RFC 6918) và thay bằng BOOTP/DHCP.',
+        showR3: false,
+        subOptionsLabel: null,
+        subOptions: null,
+        linkBadges: { 'hostA-r1': 'Broadcast tìm Network' },
+        nodeBadges: { hostA: 'Chưa biết Network ID', r1: 'Cấp Network ID' },
+        buildSteps: () => [
+          {
+            from: 'hostA', to: 'r1', kind: 'control', pill: 'ICMP Type 15 (Info Req)',
+            calloutNode: 'hostA', calloutText: 'Host A gửi Type 15 (IP 0.0.0.10 → 0.0.0.0) hỏi Network ID',
+            status: 'Host A chưa biết số hiệu mạng cục bộ nên gửi ICMP Type 15 Code 0 với phần mạng đặt bằng 0 (Src=0.0.0.10, Dst=0.0.0.0).',
+            ipv4: { proto: '1 (ICMP)', ttl: 1, df: '0', src: '0.0.0.10', dst: '0.0.0.0' },
+            header: makeIcmpHeader({
+              type: 15, typeName: 'Info Req', code: 0, codeName: 'No Code', checksum: '0xE5D4',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x0415  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Payload', dataVal: '(Không có dữ liệu thêm — chỉ dài 8 byte)', dataKey: 'info_data'
+            })
+          },
+          {
+            from: 'r1', to: 'hostA', kind: 'reply', pill: 'ICMP Type 16 (Info Reply)',
+            calloutNode: 'hostA', calloutText: 'Host A nhận Type 16 → học được mạng 192.168.1.0 ✓',
+            status: 'Router R1 trả lời bằng ICMP Type 16 Code 0, điền đầy đủ Network ID vào IPv4 Header (Src=192.168.1.1, Dst=192.168.1.10). Ngày nay DHCP đã thay thế hoàn toàn.',
+            ipv4: { proto: '1 (ICMP)', ttl: 1, df: '0', src: '192.168.1.1', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 16, typeName: 'Info Reply', code: 0, codeName: 'No Code', checksum: '0xE4D4',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x0415  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Payload', dataVal: '(Không có dữ liệu thêm — số hiệu mạng đọc từ IPv4 Header)', dataKey: 'info_data'
+            })
+          }
+        ]
+      },
+      {
+        id: 'addr_mask',
+        deprecated: true,
+        shortType: 'Type 17 / 18',
+        name: 'Address Mask Request & Reply',
+        subtitle: 'Hỏi Subnet Mask cục bộ (Ngừng dùng)',
+        category: 'Đã ngừng dùng (Deprecated)',
+        catStyle: 'bg-slate-200 text-slate-700',
+        rfc: 'RFC 950 / 6918',
+        desc: 'Theo RFC 950, máy trạm đã biết địa chỉ IP nhưng chưa biết Subnet Mask của mạng LAN có thể gửi broadcast ICMP Type 17 (Address Mask Request) với trường Address Mask = 0.0.0.0. Router phản hồi ICMP Type 18 (Address Mask Reply) mang Subnet Mask thực tế (ví dụ 255.255.255.0). Hiện đã ngừng dùng (RFC 6918) vì đã có DHCP và dễ bị lợi dụng dò quét cấu trúc mạng.',
+        showR3: false,
+        subOptionsLabel: null,
+        subOptions: null,
+        linkBadges: { 'hostA-r1': 'LAN Broadcast (Mask)' },
+        nodeBadges: { hostA: 'Chưa biết Subnet Mask', r1: 'Mask: 255.255.255.0' },
+        buildSteps: () => [
+          {
+            from: 'hostA', to: 'r1', kind: 'control', pill: 'ICMP Type 17 (Mask Req)',
+            calloutNode: 'hostA', calloutText: 'Host A gửi broadcast Type 17 hỏi Subnet Mask',
+            status: 'Host A gửi broadcast ICMP Type 17 Code 0 tới 255.255.255.255 với trường Address Mask đặt bằng 0.0.0.0.',
+            ipv4: { proto: '1 (ICMP)', ttl: 1, df: '0', src: '192.168.1.10', dst: '255.255.255.255' },
+            header: makeIcmpHeader({
+              type: 17, typeName: 'Mask Req', code: 0, codeName: 'No Code', checksum: '0xDE20',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x0717  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Address Mask (32b — RFC 950)', dataVal: '0.0.0.0  (0x00000000 — chờ Router điền)', dataKey: 'addr_mask'
+            })
+          },
+          {
+            from: 'r1', to: 'hostA', kind: 'reply', pill: 'ICMP Type 18 (Mask Reply)',
+            calloutNode: 'hostA', calloutText: 'Host A nhận Type 18 → Subnet Mask = 255.255.255.0 (/24) ✓',
+            status: 'Router R1 phản hồi ICMP Type 18 Code 0, giữ nguyên ID/Seq và điền Address Mask = 255.255.255.0 (0xFFFFFF00). Hiện đã bị thay bằng DHCP Option 1.',
+            ipv4: { proto: '1 (ICMP)', ttl: 1, df: '0', src: '192.168.1.1', dst: '192.168.1.10' },
+            header: makeIcmpHeader({
+              type: 18, typeName: 'Mask Reply', code: 0, codeName: 'No Code', checksum: '0xDE1F',
+              restLabel: 'Identifier (16b) | Sequence Number (16b)', restVal: 'ID = 0x0717  |  Seq = 1', restKey: 'id_seq',
+              dataLabel: 'Address Mask (32b — RFC 950)', dataVal: '255.255.255.0  (0xFFFFFF00 — /24)', dataKey: 'addr_mask'
+            })
+          }
+        ]
+      }
+    ];
+
+    const REFERENCE_DATA = [
+      { type: 0,  name: 'Echo Reply',            cat: 'query',      codes: 'Code 0: Phản hồi cho Echo Request (ping).', rfc: 'RFC 792', simId: 'echo' },
+      { type: 3,  name: 'Destination Unreachable', cat: 'error',    codes: 'Code 0: Net, Code 1: Host, Code 2: Protocol, Code 3: Port, Code 4: Frag Needed & DF Set (PMTUD), Code 5–15: Lỗi lọc/định tuyến khác.', rfc: 'RFC 792, 1122, 1191', simId: 'unreachable' },
+      { type: 4,  name: 'Source Quench',         cat: 'deprecated', codes: 'Code 0: Yêu cầu máy gửi giảm tốc độ khi nghẽn mạng (đã bị thay thế bởi cơ chế kiểm soát tắc nghẽn TCP & ECN).', rfc: 'RFC 792, 6633', simId: 'source_quench' },
+      { type: 5,  name: 'Redirect',              cat: 'error',      codes: 'Code 0: Redirect Network, Code 1: Redirect Host, Code 2/3: Redirect theo TOS + Net/Host.', rfc: 'RFC 792', simId: 'redirect' },
+      { type: 8,  name: 'Echo Request',          cat: 'query',      codes: 'Code 0: Yêu cầu kiểm tra khả năng kết nối tới máy đích (ping).', rfc: 'RFC 792', simId: 'echo' },
+      { type: 9,  name: 'Router Advertisement',  cat: 'query',      codes: 'Code 0: Router quảng bá địa chỉ IP và độ ưu tiên làm Default Gateway trên mạng nội bộ.', rfc: 'RFC 1256', simId: 'router_disc' },
+      { type: 10, name: 'Router Solicitation',   cat: 'query',      codes: 'Code 0: Host gửi tới 224.0.0.2 để tìm kiếm Router đang hoạt động trên cùng LAN.', rfc: 'RFC 1256', simId: 'router_disc' },
+      { type: 11, name: 'Time Exceeded',         cat: 'error',      codes: 'Code 0: TTL giảm về 0 trên đường đi (traceroute); Code 1: Hết thời gian chờ ghép mảnh IPv4 tại đích.', rfc: 'RFC 792', simId: 'time_exceeded' },
+      { type: 12, name: 'Parameter Problem',     cat: 'error',      codes: 'Code 0: Pointer chỉ vị trí byte lỗi trong IPv4 Header; Code 1: Thiếu Option bắt buộc; Code 2: Sai độ dài.', rfc: 'RFC 792', simId: 'param_problem' },
+      { type: 13, name: 'Timestamp Request',     cat: 'query',      codes: 'Code 0: Yêu cầu máy đích trả về mốc thời gian UTC (mili-giây) để đo độ trễ.', rfc: 'RFC 792', simId: 'timestamp' },
+      { type: 14, name: 'Timestamp Reply',       cat: 'query',      codes: 'Code 0: Trả về 3 mốc Originate, Receive và Transmit Timestamp.', rfc: 'RFC 792', simId: 'timestamp' },
+      { type: 15, name: 'Information Request',   cat: 'deprecated', codes: 'Code 0: Dùng để tự tìm địa chỉ mạng trước đây (đã bị thay bởi DHCP).', rfc: 'RFC 792, 6918', simId: 'info_req' },
+      { type: 16, name: 'Information Reply',     cat: 'deprecated', codes: 'Code 0: Phản hồi cho Information Request (đã ngừng sử dụng).', rfc: 'RFC 792, 6918', simId: 'info_req' },
+      { type: 17, name: 'Address Mask Request',  cat: 'deprecated', codes: 'Code 0: Hỏi Subnet Mask của mạng cục bộ (đã thay bằng DHCP).', rfc: 'RFC 950, 6918', simId: 'addr_mask' },
+      { type: 18, name: 'Address Mask Reply',    cat: 'deprecated', codes: 'Code 0: Trả lời Subnet Mask cho máy trạm (đã ngừng sử dụng).', rfc: 'RFC 950, 6918', simId: 'addr_mask' }
+    ];
+
+    // =========================================================================
+    // APP STATE
+    // =========================================================================
+    const state = {
+      activeTab: 'sim',
+      scenarioId: 'echo',
+      subOptionId: null,
+      steps: [],
+      currentStepIdx: -1, // -1 means reset/ready
+      selectedLogIdx: -1,
+      selectedFieldKey: null,
+      isPlaying: false,
+      speed: 1,
+      animFrameId: null,
+      animProgress: 0,
+      animStartTime: 0,
+      refFilter: 'all',
+      refSearch: ''
+    };
+
+    // =========================================================================
+    // DOM ELEMENTS
+    // =========================================================================
+    const els = {
+      tabBtns: document.querySelectorAll('.nav-tab'),
+      viewSim: document.getElementById('view-sim'),
+      viewRef: document.getElementById('view-ref'),
+      scenarioList: document.getElementById('scenario-list'),
+      scTypeBadge: document.getElementById('sc-type-badge'),
+      scCatBadge: document.getElementById('sc-cat-badge'),
+      scRfcBadge: document.getElementById('sc-rfc-badge'),
+      scTitle: document.getElementById('sc-title'),
+      scDesc: document.getElementById('sc-desc'),
+      subWrap: document.getElementById('suboptions-wrap'),
+      subLabel: document.getElementById('suboptions-label'),
+      subBtns: document.getElementById('suboptions-buttons'),
+      btnPlay: document.getElementById('btn-play'),
+      btnPlayIcon: document.getElementById('btn-play-icon'),
+      btnPlayLabel: document.getElementById('btn-play-label'),
+      btnStep: document.getElementById('btn-step'),
+      btnReset: document.getElementById('btn-reset'),
+      speedSelect: document.getElementById('speed-select'),
+      stepProgress: document.getElementById('step-progress'),
+      liveStatus: document.getElementById('live-status'),
+      svgLinks: document.getElementById('svg-links'),
+      svgNodes: document.getElementById('svg-nodes'),
+      svgEffects: document.getElementById('svg-effects'),
+      svgPacket: document.getElementById('svg-packet'),
+      svgCallout: document.getElementById('svg-callout'),
+      inspectorBadge: document.getElementById('inspector-badge'),
+      ipv4ProtoTag: document.getElementById('ipv4-proto-tag'),
+      ipv4Fields: document.getElementById('ipv4-fields'),
+      icmpHeaderGrid: document.getElementById('icmp-header-grid'),
+      fieldDetailBox: document.getElementById('field-detail-box'),
+      eventLog: document.getElementById('event-log'),
+      logCount: document.getElementById('log-count'),
+      refSearch: document.getElementById('ref-search'),
+      refFilters: document.querySelectorAll('.ref-filter-btn'),
+      refTbody: document.getElementById('ref-tbody')
+    };
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    function getScenario() {
+      return SCENARIOS.find(s => s.id === state.scenarioId) || SCENARIOS[0];
+    }
+
+    function stopAnimation() {
+      if (state.animFrameId !== null) {
+        cancelAnimationFrame(state.animFrameId);
+        state.animFrameId = null;
+      }
+      state.isPlaying = false;
+      updatePlayButton();
+    }
+
+    function updatePlayButton() {
+      if (state.isPlaying) {
+        els.btnPlayIcon.textContent = '⏸';
+        els.btnPlayLabel.textContent = 'Tạm dừng';
+        els.btnPlay.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+        els.btnPlay.classList.add('bg-amber-600', 'hover:bg-amber-700');
+      } else {
+        els.btnPlayIcon.textContent = '▶';
+        els.btnPlayLabel.textContent = (state.currentStepIdx >= state.steps.length - 1 && state.steps.length > 0) ? 'Chạy lại' : 'Gửi gói tin';
+        els.btnPlay.classList.remove('bg-amber-600', 'hover:bg-amber-700');
+        els.btnPlay.classList.add('bg-blue-600', 'hover:bg-blue-700');
+      }
+    }
+
+    function getPacketColor(kind) {
+      switch (kind) {
+        case 'reply':   return { fill: '#10b981', stroke: '#6ee7b7', text: '#ecfdf5', dot: 'bg-emerald-500' };
+        case 'error':   return { fill: '#e11d48', stroke: '#fda4af', text: '#fff1f2', dot: 'bg-rose-500' };
+        case 'control': return { fill: '#7c3aed', stroke: '#c4b5fd', text: '#f5f3ff', dot: 'bg-violet-500' };
+        default:        return { fill: '#0284c7', stroke: '#7dd3fc', text: '#f0f9ff', dot: 'bg-sky-500' };
+      }
+    }
+
+    // =========================================================================
+    // RENDER: SCENARIO SIDEBAR & HEADER
+    // =========================================================================
+    function renderScenarioList() {
+      let deprecatedHeaderAdded = false;
+      els.scenarioList.innerHTML = SCENARIOS.map(sc => {
+        const active = sc.id === state.scenarioId;
+        let prefix = '';
+        if (sc.deprecated && !deprecatedHeaderAdded) {
+          deprecatedHeaderAdded = true;
+          prefix = `
+            <div class="col-span-full flex items-center gap-2 pt-2.5 pb-0.5 px-1">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Các Type ngừng dùng (Deprecated)</span>
+              <span class="flex-1 h-px bg-slate-200"></span>
+            </div>
+          `;
+        }
+        return `${prefix}
+          <button type="button" data-sc="${sc.id}" class="sc-item w-full text-left p-3 rounded-xl border transition-all ${
+            active
+              ? (sc.deprecated ? 'bg-slate-700 text-white border-slate-700 shadow-md' : 'bg-blue-600 text-white border-blue-600 shadow-md')
+              : (sc.deprecated ? 'bg-slate-50/80 text-slate-700 border-slate-200 border-dashed hover:border-slate-400 hover:bg-slate-100/80' : 'bg-white text-slate-800 border-slate-200 hover:border-blue-300 hover:bg-blue-50/40')
+          }">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono-code text-xs font-bold px-2 py-0.5 rounded-md ${
+                active ? 'bg-white/20 text-white' : (sc.deprecated ? 'bg-slate-200/80 text-slate-600' : 'bg-slate-100 text-slate-700')
+              }">${sc.shortType}</span>
+              <span class="text-[10px] font-medium ${active ? (sc.deprecated ? 'text-slate-200' : 'text-blue-100') : 'text-slate-400'}">${sc.rfc}</span>
+            </div>
+            <div class="font-bold text-sm mt-1.5 leading-snug">${sc.name}</div>
+            <div class="text-xs mt-0.5 truncate ${active ? (sc.deprecated ? 'text-slate-200' : 'text-blue-100') : 'text-slate-500'}">${sc.subtitle}</div>
+          </button>
+        `;
+      }).join('');
+
+      els.scenarioList.querySelectorAll('.sc-item').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectScenario(btn.dataset.sc);
+        });
+      });
+    }
+
+    function renderScenarioHeader() {
+      const sc = getScenario();
+      els.scTypeBadge.textContent = sc.shortType;
+      els.scCatBadge.textContent = sc.category;
+      els.scCatBadge.className = `text-xs font-semibold px-2.5 py-0.5 rounded-full ${sc.catStyle}`;
+      els.scRfcBadge.textContent = sc.rfc;
+      els.scTitle.textContent = sc.name;
+      els.scDesc.textContent = sc.desc;
+
+      if (sc.subOptions && sc.subOptions.length) {
+        els.subWrap.classList.remove('hidden');
+        els.subLabel.textContent = sc.subOptionsLabel || 'Tuỳ chọn:';
+        els.subBtns.innerHTML = sc.subOptions.map(opt => {
+          const active = opt.id === state.subOptionId;
+          return `
+            <button type="button" data-sub="${opt.id}" class="sub-opt-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+              active
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }">${opt.label}</button>
+          `;
+        }).join('');
+
+        els.subBtns.querySelectorAll('.sub-opt-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.subOptionId = btn.dataset.sub;
+            resetSimulation();
+            renderScenarioHeader();
+          });
+        });
+      } else {
+        els.subWrap.classList.add('hidden');
+        els.subBtns.innerHTML = '';
+      }
+    }
+
+    // =========================================================================
+    // RENDER: SVG TOPOLOGY
+    // =========================================================================
+    function renderTopologyStatic() {
+      const sc = getScenario();
+      const showR3 = !!sc.showR3;
+      const linkBadges = sc.getLinkBadges ? sc.getLinkBadges(state.subOptionId) : (sc.linkBadges || {});
+      const nodeBadges = sc.getNodeBadges ? sc.getNodeBadges(state.subOptionId) : (sc.nodeBadges || {});
+
+      const activeNodes = showR3
+        ? [NODES.hostA, NODES.r1, NODES.r3, NODES.serverB]
+        : [NODES.hostA, NODES.r1, NODES.r2, NODES.serverB];
+
+      const links = showR3
+        ? [
+            { id: 'hostA-r1', a: NODES.hostA, b: NODES.r1, label: linkBadges['hostA-r1'] || 'LAN 192.168.1.0/24' },
+            { id: 'r1-r3',    a: NODES.r1,    b: NODES.r3, label: 'Cùng LAN' },
+            { id: 'hostA-r3', a: NODES.hostA, b: NODES.r3, label: 'Đường tắt sau Redirect', dashed: true },
+            { id: 'r3-serverB', a: NODES.r3,  b: NODES.serverB, label: linkBadges['r3-serverB'] || '' }
+          ]
+        : [
+            { id: 'hostA-r1', a: NODES.hostA, b: NODES.r1, label: linkBadges['hostA-r1'] || 'LAN 192.168.1.0/24' },
+            { id: 'r1-r2',    a: NODES.r1,    b: NODES.r2, label: linkBadges['r1-r2'] || 'WAN 10.0.12.0/30' },
+            { id: 'r2-serverB', a: NODES.r2,  b: NODES.serverB, label: linkBadges['r2-serverB'] || '203.0.113.0/24' }
+          ];
+
+      // Render links
+      els.svgLinks.innerHTML = links.map(l => {
+        const mx = (l.a.x + l.b.x) / 2;
+        const my = (l.a.y + l.b.y) / 2;
+        const dash = l.dashed ? 'stroke-dasharray="6 5"' : '';
+        return `
+          <line x1="${l.a.x}" y1="${l.a.y}" x2="${l.b.x}" y2="${l.b.y}"
+                stroke="#334155" stroke-width="3" ${dash} stroke-linecap="round" />
+          ${l.label ? `
+            <g transform="translate(${mx}, ${my - 14})">
+              <rect x="-72" y="-11" width="144" height="20" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+              <text x="0" y="3" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="600">${l.label}</text>
+            </g>
+          ` : ''}
+        `;
+      }).join('');
+
+      // Render nodes
+      els.svgNodes.innerHTML = activeNodes.map(n => {
+        const isRouter = n.kind === 'router';
+        const isServer = n.kind === 'server';
+        const stroke = isRouter ? '#38bdf8' : (isServer ? '#34d399' : '#60a5fa');
+        const fill = '#1e293b';
+        const badge = nodeBadges[n.id];
+
+        const iconSvg = isRouter
+          ? `<circle cx="${n.x}" cy="${n.y}" r="27" fill="${fill}" stroke="${stroke}" stroke-width="2.5" />
+             <path d="M${n.x - 10} ${n.y} h20 M${n.x} ${n.y - 10} v20" stroke="${stroke}" stroke-width="2" stroke-linecap="round" />
+             <circle cx="${n.x}" cy="${n.y}" r="4" fill="${stroke}" />`
+          : isServer
+          ? `<rect x="${n.x - 24}" y="${n.y - 26}" width="48" height="52" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="2.5" />
+             <rect x="${n.x - 15}" y="${n.y - 16}" width="30" height="8" rx="2" fill="#0f172a" stroke="${stroke}" stroke-width="1.2" />
+             <rect x="${n.x - 15}" y="${n.y - 4}" width="30" height="8" rx="2" fill="#0f172a" stroke="${stroke}" stroke-width="1.2" />
+             <rect x="${n.x - 15}" y="${n.y + 8}" width="30" height="8" rx="2" fill="#0f172a" stroke="${stroke}" stroke-width="1.2" />`
+          : `<rect x="${n.x - 26}" y="${n.y - 22}" width="52" height="36" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="2.5" />
+             <rect x="${n.x - 18}" y="${n.y - 15}" width="36" height="22" rx="3" fill="#0f172a" />
+             <path d="M${n.x - 12} ${n.y + 20} h24" stroke="${stroke}" stroke-width="3" stroke-linecap="round" />`;
+
+        return `
+          <g id="node-${n.id}">
+            ${iconSvg}
+            <text x="${n.x}" y="${n.y + 44}" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700">${n.label}</text>
+            <text x="${n.x}" y="${n.y + 59}" text-anchor="middle" fill="#94a3b8" font-size="10.5" class="font-mono-code">${n.ip}</text>
+            ${badge ? `
+              <g transform="translate(${n.x}, ${n.y - 44})">
+                <rect x="-76" y="-11" width="152" height="20" rx="6" fill="#450a0a" stroke="#f43f5e" stroke-width="1" />
+                <text x="0" y="3" text-anchor="middle" fill="#fecdd3" font-size="10" font-weight="600">${badge}</text>
+              </g>
+            ` : ''}
+          </g>
+        `;
+      }).join('');
+
+      els.svgEffects.innerHTML = '';
+      els.svgPacket.innerHTML = '';
+      els.svgCallout.innerHTML = '';
+    }
+
+    function renderPacketAt(step, t) {
+      const fromNode = NODES[step.from];
+      const toNode = NODES[step.to];
+      if (!fromNode || !toNode) return;
+
+      const x = fromNode.x + (toNode.x - fromNode.x) * t;
+      const y = fromNode.y + (toNode.y - fromNode.y) * t;
+      const col = getPacketColor(step.kind);
+      const pillWidth = Math.max(122, step.pill.length * 6.8 + 20);
+
+      els.svgPacket.innerHTML = `
+        <g transform="translate(${x}, ${y})">
+          <circle cx="0" cy="0" r="8" fill="${col.fill}" stroke="${col.stroke}" stroke-width="2" />
+          <g transform="translate(0, -24)">
+            <rect x="${-pillWidth / 2}" y="-12" width="${pillWidth}" height="22" rx="11" fill="${col.fill}" stroke="${col.stroke}" stroke-width="1.5" />
+            <text x="0" y="3" text-anchor="middle" fill="${col.text}" font-size="10.5" font-weight="700">${step.pill}</text>
+          </g>
+        </g>
+      `;
+    }
+
+    function renderStepCallout(step) {
+      const target = NODES[step.calloutNode] || NODES[step.to];
+      const col = getPacketColor(step.kind);
+
+      els.svgEffects.innerHTML = `
+        <circle cx="${target.x}" cy="${target.y}" r="28" fill="none" stroke="${col.stroke}" stroke-width="2.5" class="node-pulse" />
+      `;
+
+      const text = step.calloutText || '';
+      const boxW = Math.min(460, Math.max(220, text.length * 6.5 + 28));
+      const bx = Math.max(boxW / 2 + 16, Math.min(840 - boxW / 2 - 16, target.x));
+      const by = 28;
+
+      els.svgCallout.innerHTML = `
+        <g transform="translate(${bx}, ${by})">
+          <rect x="${-boxW / 2}" y="-16" width="${boxW}" height="30" rx="10" fill="#0f172a" stroke="${col.stroke}" stroke-width="1.5" />
+          <text x="0" y="3" text-anchor="middle" fill="#f8fafc" font-size="11.5" font-weight="600">${text}</text>
+        </g>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER: PACKET INSPECTOR & EVENT LOG
+    // =========================================================================
+    function renderInspector(stepIdx) {
+      const step = state.steps[stepIdx];
+      if (!step) {
+        els.inspectorBadge.textContent = 'Sẵn sàng';
+        els.ipv4ProtoTag.textContent = 'Protocol = 1 (ICMP)';
+        els.ipv4Fields.innerHTML = `
+          <div class="bg-white rounded-lg p-2 border border-slate-200"><div class="text-[10px] text-slate-400">Version</div><div class="font-mono-code font-bold text-slate-800">IPv4 (4)</div></div>
+          <div class="bg-white rounded-lg p-2 border border-slate-200"><div class="text-[10px] text-slate-400">TTL</div><div class="font-mono-code font-bold text-slate-800">64</div></div>
+          <div class="bg-white rounded-lg p-2 border border-slate-200"><div class="text-[10px] text-slate-400">Source IP</div><div class="font-mono-code font-bold text-slate-800">192.168.1.10</div></div>
+          <div class="bg-white rounded-lg p-2 border border-slate-200"><div class="text-[10px] text-slate-400">Dest IP</div><div class="font-mono-code font-bold text-slate-800">203.0.113.50</div></div>
+        `;
+        // Show preview of the first ICMP step in this scenario
+        const previewStep = state.steps.find(s => s.header && s.header.isIcmp) || state.steps[0];
+        if (previewStep) {
+          renderHeaderGrid(previewStep.header);
+        }
+        return;
+      }
+
+      els.inspectorBadge.textContent = `Bước ${stepIdx + 1}: ${step.pill}`;
+      els.ipv4ProtoTag.textContent = `Protocol = ${step.ipv4.proto}`;
+      els.ipv4Fields.innerHTML = `
+        <div class="bg-white rounded-lg p-2 border border-slate-200"><div class="text-[10px] text-slate-400">TTL / DF</div><div class="font-mono-code font-bold text-slate-800">TTL=${step.ipv4.ttl} | DF=${step.ipv4.df}</div></div>
+        <div class="bg-white rounded-lg p-2 border border-slate-200"><div class="text-[10px] text-slate-400">Protocol</div><div class="font-mono-code font-bold text-blue-700">${step.ipv4.proto}</div></div>
+        <div class="bg-white rounded-lg p-2 border border-slate-200"><div class="text-[10px] text-slate-400">Source IP</div><div class="font-mono-code font-bold text-slate-800">${step.ipv4.src}</div></div>
+        <div class="bg-white rounded-lg p-2 border border-slate-200"><div class="text-[10px] text-slate-400">Dest IP</div><div class="font-mono-code font-bold text-slate-800">${step.ipv4.dst}</div></div>
+      `;
+      renderHeaderGrid(step.header);
+    }
+
+    function renderHeaderGrid(header) {
+      els.icmpHeaderGrid.innerHTML = header.rows.map(row => `
+        <div class="grid grid-cols-4 divide-x divide-slate-300">
+          ${row.map(cell => {
+            const spanClass = cell.span === 4 ? 'col-span-4' : cell.span === 2 ? 'col-span-2' : 'col-span-1';
+            const activeClass = state.selectedFieldKey === cell.key ? 'active-field' : '';
+            return `
+              <button type="button" data-fkey="${cell.key}" class="header-field ${spanClass} ${cell.color} ${activeClass} p-2.5 text-left focus:outline-none">
+                <div class="text-[10px] font-bold uppercase tracking-wide opacity-70">${cell.label}</div>
+                <div class="font-mono-code text-xs font-semibold mt-0.5 break-words">${cell.val}</div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `).join('');
+
+      els.icmpHeaderGrid.querySelectorAll('.header-field').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.selectedFieldKey = btn.dataset.fkey;
+          const info = FIELD_HELP[btn.dataset.fkey] || 'Trường thông tin trong cấu trúc gói tin.';
+          els.fieldDetailBox.innerHTML = `<span class="font-bold text-blue-900">Chi tiết trường:</span> ${info}`;
+          els.icmpHeaderGrid.querySelectorAll('.header-field').forEach(b => {
+            b.classList.toggle('active-field', b.dataset.fkey === state.selectedFieldKey);
+          });
+        });
+      });
+    }
+
+    function renderEventLog() {
+      const completedCount = state.currentStepIdx + 1;
+      els.logCount.textContent = `${completedCount} / ${state.steps.length} bước`;
+      els.stepProgress.textContent = `Bước ${Math.max(0, completedCount)} / ${state.steps.length}`;
+
+      if (completedCount <= 0) {
+        els.eventLog.innerHTML = `
+          <div class="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
+            Chưa có gói tin nào được gửi. Nhấn <strong class="text-slate-600">Gửi gói tin</strong> để bắt đầu mô phỏng.
+          </div>
+        `;
+        return;
+      }
+
+      els.eventLog.innerHTML = state.steps.slice(0, completedCount).map((step, idx) => {
+        const col = getPacketColor(step.kind);
+        const isSelected = idx === state.selectedLogIdx;
+        const fromLabel = NODES[step.from].label;
+        const toLabel = NODES[step.to].label;
+        return `
+          <button type="button" data-log-idx="${idx}" class="log-entry w-full text-left p-3 rounded-xl border transition-colors ${
+            isSelected ? 'bg-blue-50 border-blue-400' : 'bg-slate-50/70 border-slate-200 hover:bg-slate-100'
+          }">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0 ${col.dot}"></span>
+                <span class="font-mono-code text-xs font-bold text-slate-900 truncate">${step.pill}</span>
+              </div>
+              <span class="font-mono-code text-[10px] font-semibold text-slate-500 shrink-0">${fromLabel} → ${toLabel}</span>
+            </div>
+            <p class="text-xs text-slate-600 mt-1 leading-relaxed">${step.status}</p>
+          </button>
+        `;
+      }).join('');
+
+      els.eventLog.querySelectorAll('.log-entry').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.logIdx);
+          state.selectedLogIdx = idx;
+          renderInspector(idx);
+          renderEventLog();
+        });
+      });
+
+      els.eventLog.scrollTop = els.eventLog.scrollHeight;
+    }
+
+    // =========================================================================
+    // SIMULATION ENGINE
+    // =========================================================================
+    function selectScenario(id) {
+      stopAnimation();
+      state.scenarioId = id;
+      const sc = getScenario();
+      state.subOptionId = sc.defaultSub || null;
+      renderScenarioList();
+      renderScenarioHeader();
+      resetSimulation();
+    }
+
+    function resetSimulation() {
+      stopAnimation();
+      const sc = getScenario();
+      state.steps = sc.buildSteps(state.subOptionId);
+      state.currentStepIdx = -1;
+      state.selectedLogIdx = -1;
+      state.animProgress = 0;
+      renderTopologyStatic();
+      renderInspector(-1);
+      renderEventLog();
+      els.liveStatus.textContent = 'Sẵn sàng mô phỏng. Nhấn "Gửi gói tin" hoặc "Từng bước" để quan sát.';
+      updatePlayButton();
+    }
+
+    function runStep(stepIdx, autoContinue) {
+      if (stepIdx >= state.steps.length) {
+        stopAnimation();
+        updatePlayButton();
+        return;
+      }
+
+      if (state.animFrameId !== null) {
+        cancelAnimationFrame(state.animFrameId);
+        state.animFrameId = null;
+      }
+
+      state.currentStepIdx = stepIdx;
+      state.selectedLogIdx = stepIdx;
+      const step = state.steps[stepIdx];
+
+      els.liveStatus.textContent = step.status;
+      renderInspector(stepIdx);
+      renderEventLog();
+      renderStepCallout(step);
+
+      const durationMs = 1250 / state.speed;
+      state.animStartTime = performance.now();
+
+      function tick(now) {
+        const elapsed = now - state.animStartTime;
+        const t = Math.min(1, elapsed / durationMs);
+        // Smooth ease-in-out
+        const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        renderPacketAt(step, eased);
+
+        if (t < 1) {
+          state.animFrameId = requestAnimationFrame(tick);
+        } else {
+          state.animFrameId = null;
+          if (autoContinue && state.isPlaying) {
+            if (stepIdx + 1 < state.steps.length) {
+              setTimeout(() => {
+                if (state.isPlaying) runStep(stepIdx + 1, true);
+              }, 550 / state.speed);
+            } else {
+              state.isPlaying = false;
+              updatePlayButton();
+            }
+          }
+        }
+      }
+
+      state.animFrameId = requestAnimationFrame(tick);
+    }
+
+    function togglePlay() {
+      if (state.isPlaying) {
+        stopAnimation();
+        return;
+      }
+      if (state.currentStepIdx >= state.steps.length - 1) {
+        resetSimulation();
+      }
+      state.isPlaying = true;
+      updatePlayButton();
+      runStep(state.currentStepIdx + 1, true);
+    }
+
+    function stepOnce() {
+      stopAnimation();
+      if (state.currentStepIdx >= state.steps.length - 1) {
+        resetSimulation();
+      }
+      runStep(state.currentStepIdx + 1, false);
+      updatePlayButton();
+    }
+
+    // =========================================================================
+    // TAB 2: REFERENCE TABLE
+    // =========================================================================
+    function renderReferenceTable() {
+      const q = state.refSearch.trim().toLowerCase();
+      const filtered = REFERENCE_DATA.filter(item => {
+        const matchCat = state.refFilter === 'all' || item.cat === state.refFilter;
+        const matchQ = !q ||
+          String(item.type).includes(q) ||
+          item.name.toLowerCase().includes(q) ||
+          item.codes.toLowerCase().includes(q) ||
+          item.rfc.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      const catBadges = {
+        query: '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">Truy vấn</span>',
+        error: '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800">Báo lỗi</span>',
+        deprecated: '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-200 text-slate-600">Ngừng dùng</span>'
+      };
+
+      if (!filtered.length) {
+        els.refTbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-400">Không tìm thấy ICMP Type phù hợp.</td></tr>';
+        return;
+      }
+
+      els.refTbody.innerHTML = filtered.map(item => `
+        <tr class="hover:bg-slate-50/80 transition-colors">
+          <td class="py-3 px-4 font-mono-code font-bold text-slate-900">Type ${item.type}</td>
+          <td class="py-3 px-4 font-semibold text-slate-800">${item.name}</td>
+          <td class="py-3 px-4 whitespace-nowrap">${catBadges[item.cat]}</td>
+          <td class="py-3 px-4 text-xs text-slate-600 leading-relaxed max-w-md">${item.codes}</td>
+          <td class="py-3 px-4 font-mono-code text-xs text-slate-500 whitespace-nowrap">${item.rfc}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap">
+            ${item.simId
+              ? `<button type="button" data-jump-sim="${item.simId}" class="jump-sim-btn px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition-colors">Mô phỏng →</button>`
+              : `<span class="text-xs text-slate-400">—</span>`
+            }
+          </td>
+        </tr>
+      `).join('');
+
+      els.refTbody.querySelectorAll('.jump-sim-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          switchTab('sim');
+          selectScenario(btn.dataset.jumpSim);
+        });
+      });
+    }
+
+    // =========================================================================
+    // NAVIGATION & INIT
+    // =========================================================================
+    function switchTab(tab) {
+      state.activeTab = tab;
+      if (tab !== 'sim') stopAnimation();
+
+      els.viewSim.classList.toggle('hidden', tab !== 'sim');
+      els.viewRef.classList.toggle('hidden', tab !== 'ref');
+
+      els.tabBtns.forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.className = active
+          ? 'nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors bg-white text-blue-700 shadow-sm'
+          : 'nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-slate-600 hover:text-slate-900';
+      });
+    }
+
+    els.tabBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+    els.btnPlay.addEventListener('click', togglePlay);
+    els.btnStep.addEventListener('click', stepOnce);
+    els.btnReset.addEventListener('click', resetSimulation);
+    els.speedSelect.addEventListener('change', (e) => {
+      state.speed = Number(e.target.value) || 1;
+    });
+
+    els.refSearch.addEventListener('input', (e) => {
+      state.refSearch = e.target.value;
+      renderReferenceTable();
+    });
+
+    els.refFilters.forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.refFilter = btn.dataset.filter;
+        els.refFilters.forEach(b => {
+          const active = b.dataset.filter === state.refFilter;
+          b.className = active
+            ? 'ref-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white'
+            : 'ref-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
+        });
+        renderReferenceTable();
+      });
+    });
+
+    // Boot
+    selectScenario('echo');
+    renderReferenceTable();
+  </script>
+</body>
+</html>
